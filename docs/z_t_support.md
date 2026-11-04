@@ -438,6 +438,14 @@ operation report, not an invented instrument measurement. Other stack flags are
 `--time-increment-s`, `--pyramid-axes`, repeated `--pyramid-step Z Y X`, `--chunk-z`,
 and `--max-block-mib`. Incompatible TIFF/Zarr-only options fail.
 
+Repeated `--channel` and `--named-channel` flags on `convert` and `mutate`
+select/reorder/rename the logical C axis over every retained T/Z plane, using
+the same original source identifiers as `crop`. The selection is lazy and
+remapped per plane; it does not materialize the stack. Mutation analyzes only
+the selected channels with one fixed mapping per selected channel across T/Z.
+The dataset operation report records source-to-output channel identities when
+selectors are supplied. ROI preservation rejects filtered or reordered C axes.
+
 Integer mutation reuses the established mapping algorithms but scans the entire
 selected T/Z extent for each channel. The scan's bounded deterministic sample
 layout is recorded. This is not per-plane normalization. Explicit float32

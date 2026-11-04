@@ -4,8 +4,17 @@ import logging
 import time
 from datetime import datetime
 from pathlib import Path
+from collections.abc import Sequence
 from typing import Literal
 
+from contextlib import ExitStack
+
+from .channel_selection import (
+    CropChannel,
+    require_roi_channel_identity,
+    resolve_channel_selection,
+)
+from .io.base import MultichannelImage
 from ._version import get_version_info
 from .io._writer.configuration import (
     DEFAULT_JPEG_QUALITY,
@@ -22,7 +31,6 @@ from .io.output import OutputFormat, image_writer
 from .workflow import (
     ChannelRenameMapping,
     RenameChannelsBy,
-    apply_channel_renames as _apply_channel_renames,
     build_input_report,
     log_channel_mapping,
     log_source_summary,
@@ -54,6 +62,7 @@ def convert(
     channel_name_field: Literal["name", "biomarker", "auto"] | None = None,
     rename_channels: ChannelRenameMapping | None = None,
     rename_channels_by: RenameChannelsBy | None = None,
+    channels: Sequence[CropChannel] | None = None,
     pixel_size: PixelSize | None = None,
     compression: str | None = None,
     jpeg_quality: int = DEFAULT_JPEG_QUALITY,
@@ -111,6 +120,7 @@ def convert(
                     z=z, t=t, z_range=z_range, t_range=t_range,
                     image_type=image_type, intrinsic_only=intrinsic_only, storage_options=storage_options,
                     rename_channels=rename_channels, rename_channels_by=rename_channels_by,
+                    channels=channels,
                     pixel_size=pixel_size, z_spacing_size=z_spacing_size, z_spacing_unit=z_spacing_unit,
                     z_spacing_ordinal=z_spacing_ordinal, time_increment_s=time_increment_s,
                     pyramid_axes=pyramid_axes, pyramid_factors=pyramid_factors, chunk_z=chunk_z,
@@ -179,18 +189,18 @@ def convert(
             pixel_size_overridden=pixel_size is not None,
         )
         source_channels = tuple(reader.channels)
-        source_channel_names = tuple(channel.name for channel in source_channels)
-        output_channel_names = _apply_channel_renames(
-            source_channel_names,
-            normalized_renames,
-            normalized_rename_mode,
+        indices, output_channel_names, channel_mapping = resolve_channel_selection(
+            reader.channel_names, reader.image_type, channels,
+            normalized_renames, normalized_rename_mode,
         )
-        log_channel_mapping(
-            LOGGER,
-            source_channels,
-            output_channel_names,
-            rename_mode=normalized_rename_mode,
-        )
+        require_roi_channel_identity(indices, reader.channel_count, preserve_rois=preserve_rois)
+        if channels is None:
+            log_channel_mapping(
+                LOGGER, source_channels, output_channel_names,
+                rename_mode=normalized_rename_mode,
+            )
+        else:
+            LOGGER.info("Selected source-to-output channels: %s", channel_mapping)
         effective_compression = (resolve_compression_name(reader.image_type, compression)
                                  if output_format == "ome_tiff" else compression or "ZSTD")
         effective_tile_size = (resolve_tile_size(reader.image_type, tile_size)
@@ -229,11 +239,17 @@ def convert(
             cache_directory=cache_directory,
         )
         writer_started = time.monotonic()
-        with reader.with_metadata(
-            channel_names=output_channel_names, pixel_size=effective_pixel_size,
-        ) as output_image:
-            write_report = (writer.write(output_image, preserved_rois=preserved_rois)
-                            if preserve_rois else writer.write(output_image))
+        with ExitStack() as views:
+            selected = reader
+            if indices != tuple(range(reader.channel_count)):
+                selected = views.enter_context(MultichannelImage.from_channels(
+                    [reader[index] for index in indices], channel_names=output_channel_names,
+                ))
+            with selected.with_metadata(
+                channel_names=output_channel_names, pixel_size=effective_pixel_size,
+            ) as output_image:
+                write_report = (writer.write(output_image, preserved_rois=preserved_rois)
+                                if preserve_rois else writer.write(output_image))
         LOGGER.info(
             "Shared writer path completed in %s",
             readable_runtime(time.monotonic() - writer_started),
@@ -261,6 +277,8 @@ def convert(
     )
 
 
+    if channels is not None:
+        options["channel_mapping"] = channel_mapping
     if input_type in {"ome_tiff", "ome_zarr"}:
         options.update(z=selected_z, t=selected_t)
     if input_type == "ome_zarr":

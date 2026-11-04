@@ -5,10 +5,12 @@ import time
 from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
+from collections.abc import Sequence
 from typing import Literal
 
 import numpy as np
 
+from .channel_selection import CropChannel, resolve_channel_selection, require_roi_channel_identity
 from ._version import get_version_info
 from .dtype_mutation import (
     DEFAULT_AUTO_MAX_NORMALIZED_RMSE,
@@ -33,7 +35,6 @@ from .io.output import OutputFormat, image_writer
 from .workflow import (
     ChannelRenameMapping,
     RenameChannelsBy,
-    apply_channel_renames,
     build_input_report,
     log_channel_mapping,
     log_source_summary,
@@ -68,6 +69,7 @@ def mutate(
     channel_name_field: Literal["name", "biomarker", "auto"] | None = None,
     rename_channels: ChannelRenameMapping | None = None,
     rename_channels_by: RenameChannelsBy | None = None,
+    channels: Sequence[CropChannel] | None = None,
     pixel_size: PixelSize | None = None,
     sample_pixels_per_channel: int = DEFAULT_SAMPLE_PIXELS_PER_CHANNEL,
     auto_max_normalized_rmse: float = DEFAULT_AUTO_MAX_NORMALIZED_RMSE,
@@ -118,6 +120,7 @@ def mutate(
                     z=z, t=t, z_range=z_range, t_range=t_range,
                     image_type=image_type, intrinsic_only=intrinsic_only, storage_options=storage_options,
                     rename_channels=rename_channels, rename_channels_by=rename_channels_by,
+                    channels=channels,
                     pixel_size=pixel_size, z_spacing_size=z_spacing_size, z_spacing_unit=z_spacing_unit,
                     z_spacing_ordinal=z_spacing_ordinal, time_increment_s=time_increment_s,
                     pyramid_axes=pyramid_axes, pyramid_factors=pyramid_factors, chunk_z=chunk_z,
@@ -237,18 +240,23 @@ def mutate(
             pixel_size_overridden=pixel_size is not None,
         )
         source_channels = tuple(reader.channels)
-        source_channel_names = tuple(channel.name for channel in source_channels)
-        output_channel_names = apply_channel_renames(
-            source_channel_names,
-            normalized_renames,
-            normalized_rename_mode,
+        indices, output_channel_names, channel_mapping = resolve_channel_selection(
+            reader.channel_names, reader.image_type, channels,
+            normalized_renames, normalized_rename_mode,
         )
-        log_channel_mapping(
-            LOGGER,
-            source_channels,
-            output_channel_names,
-            rename_mode=normalized_rename_mode,
-        )
+        require_roi_channel_identity(indices, reader.channel_count, preserve_rois=preserve_rois)
+        if channels is None:
+            log_channel_mapping(
+                LOGGER, source_channels, output_channel_names,
+                rename_mode=normalized_rename_mode,
+            )
+        else:
+            LOGGER.info("Selected source-to-output channels: %s", channel_mapping)
+        selected = reader
+        if indices != tuple(range(reader.channel_count)):
+            selected = stack.enter_context(MultichannelImage.from_channels(
+                [reader[index] for index in indices], channel_names=output_channel_names,
+            ))
 
         dtype_mutation_report: dict[str, object] | None = None
         float_precision_report: dict[str, object] | None = None
@@ -269,7 +277,7 @@ def mutate(
             )
             analysis_started = time.monotonic()
             plans = analyze_dtype_mutation(
-                reader,
+                selected,
                 dtype=dtype,
                 range_mode=effective_range_mode,
                 sample_pixels_per_channel=sample_pixels_per_channel,
@@ -279,7 +287,9 @@ def mutate(
                 "Mutation planning completed in %s",
                 readable_runtime(time.monotonic() - analysis_started),
             )
-            transformed = stack.enter_context(MultichannelImage(DTypeMutationSource(reader, plans)))
+            transformed = stack.enter_context(
+                MultichannelImage(DTypeMutationSource(selected, plans))
+            )
             writer_mantissa_bits = None
             dtype_mutation_report = {
                 "protocol_version": DTYPE_MUTATION_PROTOCOL_VERSION,
@@ -309,7 +319,7 @@ def mutate(
             }
         else:
             assert normalized_mantissa_bits is not None
-            transformed = reader
+            transformed = selected
             writer_mantissa_bits = normalized_mantissa_bits
             precision_bits = normalized_mantissa_bits + 1
             significant_bits = float32_significant_bits(normalized_mantissa_bits)
@@ -407,6 +417,8 @@ def mutate(
     else:
         options["float32_mantissa_bits"] = normalized_mantissa_bits
 
+    if channels is not None:
+        options["channel_mapping"] = channel_mapping
     if input_type in {"ome_tiff", "ome_zarr"}:
         options.update(z=selected_z, t=selected_t)
     if input_type == "ome_zarr":

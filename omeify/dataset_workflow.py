@@ -3,12 +3,13 @@ from __future__ import annotations
 
 from contextlib import ExitStack
 
+from .channel_selection import resolve_channel_selection, require_roi_channel_identity
 from .io.dataset import open_dataset
 from .io.image_metadata import integer
 from .io.pixel_size import PixelSize, canonical_length_unit
 from .io.output import image_writer
 from .reports import complete_report
-from .workflow import apply_channel_renames, validate_channel_rename_mapping, validate_image_paths
+from .workflow import validate_channel_rename_mapping, validate_image_paths
 
 
 def stack_requested(dataset, *, z=None, t=None, z_range=None, t_range=None):
@@ -98,7 +99,7 @@ def process_dataset(input_path, output_path, *, operation, input_type, output_fo
         series=0, group="", z=None, t=None, z_range=None, t_range=None,
         preserve_rois=False,
         image_type=None, intrinsic_only=False, storage_options=None,
-        rename_channels=None, rename_channels_by=None, pixel_size=None,
+        rename_channels=None, rename_channels_by=None, channels=None, pixel_size=None,
         z_spacing_size=None, z_spacing_unit=None, z_spacing_ordinal=False,
         time_increment_s=None, pyramid_axes="xy", pyramid_factors=None,
         chunk_z=1, max_block_bytes=64*1024*1024, dtype=None, float32_mantissa_bits=None,
@@ -143,8 +144,16 @@ def process_dataset(input_path, output_path, *, operation, input_type, output_fo
             open_dataset(source,input_type=input_type,series=series,group=group,
             image_type=image_type,intrinsic_only=intrinsic_only,storage_options=storage_options)))
         original._ensure_open()
+        indices, names, channel_mapping = resolve_channel_selection(
+            original.channel_names, original.image_type, channels, renames, mode,
+        )
+        require_roi_channel_identity(
+            indices, len(original.channel_names), preserve_rois=preserve_rois,
+        )
         selection,coordinates=stack_selection(original,z=z,t=t,
                                                z_range=z_range,t_range=t_range)
+        if channels is not None:
+            selection["channels"] = indices
         selected=stack.enter_context(original.select(**selection))
         preserved_rois = None
         if preserve_rois:
@@ -156,7 +165,6 @@ def process_dataset(input_path, output_path, *, operation, input_type, output_fo
         z_override, z_policy = resolve_z_spacing(
             selected, z_spacing_size=z_spacing_size, z_spacing_unit=z_spacing_unit,
             z_spacing_ordinal=z_spacing_ordinal)
-        names=apply_channel_renames(selected.channel_names,renames,mode)
         prepared=stack.enter_context(selected.with_metadata(channel_names=names,pixel_size=pixel_size,
                             z_spacing_um=z_override,time_increment_s=time_increment_s))
         mutation=None
@@ -182,12 +190,15 @@ def process_dataset(input_path, output_path, *, operation, input_type, output_fo
         else:
             report=(writer.write_dataset(prepared, preserved_rois=preserved_rois)
                     if preserve_rois else writer.write_dataset(prepared))
-    return complete_report({"operation":operation,"input":{"path":str(source),"format":input_type,
-            "series":series,"group":group,"z_range":coordinates["z"],"t_range":coordinates["t"],
-            "preserve_rois": preserve_rois,
-            "z_spacing_policy":z_policy,
-            "z_spacing_override": (None if z_spacing_size is None else {
-                "size": float(z_spacing_size),
-                "unit": canonical_length_unit(z_spacing_unit or "µm"),
-            })},
-        "writer_report":report,"mutation":mutation},"dataset_operation_report.schema.json")
+    input_report = {"path":str(source), "format":input_type, "series":series,
+        "group":group, "z_range":coordinates["z"], "t_range":coordinates["t"],
+        "preserve_rois":preserve_rois, "z_spacing_policy":z_policy,
+        "z_spacing_override": (None if z_spacing_size is None else {
+            "size":float(z_spacing_size),
+            "unit":canonical_length_unit(z_spacing_unit or "µm"),
+        })}
+    if channels is not None:
+        input_report["channel_mapping"] = channel_mapping
+    return complete_report({"operation":operation, "input":input_report,
+                            "writer_report":report, "mutation":mutation},
+                           "dataset_operation_report.schema.json")

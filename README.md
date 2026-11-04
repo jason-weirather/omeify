@@ -126,6 +126,32 @@ source's numerical type and intensity scale, although lossy output compression
 and sRGB color conversion can change RGB values. Existing OME-TIFF and supported OME-Zarr images
 can also be converted into a fresh, normalized output.
 
+### Select and rename channels during conversion or mutation
+
+`convert` can export a complete image with only selected logical channels, without
+requiring spatial crop bounds. Repeat `--channel SOURCE` to select/reorder by exact
+name or zero-based index, and intermix `--named-channel OUTPUT_NAME SOURCE` to
+rename an occurrence. The same selectors work with `mutate`, which still requires
+an explicit numerical mutation. Omitted selectors retain all channels.
+
+```bash
+omeify convert multiplex.ome.tiff -o subset.ome.tiff --type ome_tiff \
+  --channel DAPI --named-channel T_cells CD3 --channel 5
+
+omeify mutate float.ome.tiff -o subset-int.ome.tiff --type ome_tiff \
+  --channel DAPI --channel CD3 --dtype uint16 --range-mode auto
+```
+
+Order is exactly the command-line order. `name:0` means a literally numeric
+channel name; `index:0` or bare `0` means the first logical channel. Duplicate
+source names require indices. `--named-channel` conflicts with the JSON rename
+mapping; plain `--channel` can be combined with it (keys refer to the original
+source). RGB/labels cannot be split into samples. Both commands also apply the
+selection to complete Z/T stacks, streaming selected channels and retaining the
+ordinary geometry and output policy. Explicit selection mappings are recorded in
+operation reports. `--preserve-rois` rejects any change to channel order/count,
+so OME ROI `TheC` references cannot silently move to different markers.
+
 ### Z-axis calibration for conversions
 
 If the selected output has **more than one Z section**, `convert` and `mutate`

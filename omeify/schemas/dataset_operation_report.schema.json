@@ -42,6 +42,9 @@
           ]
         },
         "preserve_rois": {"type": "boolean"},
+        "channel_mapping": {
+          "$ref": "https://github.com/jason-weirather/omeify/schemas/report_common.schema.json#/$defs/crop_channel_mapping"
+        },
         "series": {
           "type": "integer",
           "minimum": 0

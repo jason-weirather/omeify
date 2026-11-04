@@ -1707,6 +1707,9 @@
             "minLength": 1
           }
         },
+        "channel_mapping": {
+          "$ref": "#/$defs/crop_channel_mapping"
+        },
         "rename_channels_by": {
           "enum": [
             null,
@@ -1878,6 +1881,9 @@
         },
         "rename_channels": {
           "$ref": "#/$defs/conversion_options/properties/rename_channels"
+        },
+        "channel_mapping": {
+          "$ref": "#/$defs/crop_channel_mapping"
         },
         "rename_channels_by": {
           "$ref": "#/$defs/conversion_options/properties/rename_channels_by"
@@ -2439,6 +2445,9 @@
             "minLength": 1
           }
         },
+        "channel_mapping": {
+          "$ref": "#/$defs/crop_channel_mapping"
+        },
         "rename_channels_by": {
           "enum": [
             null,
@@ -2567,6 +2576,9 @@
         },
         "rename_channels": {
           "$ref": "#/$defs/conversion_options/properties/rename_channels"
+        },
+        "channel_mapping": {
+          "$ref": "#/$defs/crop_channel_mapping"
         },
         "rename_channels_by": {
           "$ref": "#/$defs/conversion_options/properties/rename_channels_by"

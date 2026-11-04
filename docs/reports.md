@@ -289,6 +289,17 @@ may contain identifying names), in addition to region/channel names and offsets.
 Reports may still contain paths and need review before sharing.
 See [Z/T source sessions](z_t_support.md) for implementation and validation limits.
 
+## Channel selection provenance (0.23.2)
+
+`convert` and `mutate` record an optional ordered `options.channel_mapping`
+for explicit `channels=` / `--channel` / `--named-channel` selection in both TIFF
+and Zarr 2D reports. Whole-stack workflows use optional `input.channel_mapping`
+in `omeify.dataset_operation/1`. Each entry records original `source_index` and
+`source_name` plus sequential `output_index` and `output_name`, matching the
+established crop mapping. Existing reports without a selection keep their
+previous structure, and no report schema identifier changes for these optional
+additions. Channel names and source paths in reports require sharing review.
+
 ## Plane-selection provenance additions (0.23)
 
 Single-plane `convert` and `mutate` reports record the resolved `z` and `t`

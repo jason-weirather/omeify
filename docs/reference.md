@@ -473,6 +473,38 @@ The former `--z-spacing-um` option is removed, not aliased. Known source Z spaci
 needs no declaration; an explicit size overrides it. See the [Z/T contract](z_t_support.md)
 and [Zarr reading contract](ome_zarr.md#reading-contract) for details.
 
+#### Ordered channel selection (convert and mutate)
+
+Both `convert` and `mutate` accept the same repeatable `--channel SOURCE` and
+`--named-channel OUTPUT_NAME SOURCE` flags as `crop`. They may be intermixed
+freely, preserving option occurrence order. `SOURCE` is an exact case-sensitive
+name or a zero-based index; `name:0` selects a literal numeric channel name.
+Selectors refer to original source channels before any JSON renaming.
+
+```bash
+omeify convert source.ome.tiff -o selected.ome.tiff --type ome_tiff \
+  --channel DAPI --named-channel CD8a CD8 --channel 3
+omeify mutate float.ome.tiff -o compact.ome.tiff --type ome_tiff \
+  --dtype uint16 --channel CD8 --channel DAPI
+```
+
+Selection is lazy and applies to all retained Z/T planes. Mutation computes
+independent channel mappings from the selected subset, not discarded channels.
+Omitting selectors retains all channels. Duplicate name lookup is rejected;
+repeated index selections are permitted for scalar images. RGB/labels are one
+logical channel, never individual color samples. `--named-channel` and a JSON
+rename mapping are mutually exclusive; ordinary `--channel` can use the mapping.
+`--preserve-rois` requires original C count and ordering, even when the final
+channel count coincidentally matches after reordering. Selection mappings
+(`source_index`, `source_name`, `output_index`, `output_name`) are recorded in
+`options.channel_mapping` for 2D reports or `input.channel_mapping` for stack
+reports. These are not embedded source metadata and still warrant review before
+sharing diagnostic reports.
+
+Python `convert(..., channels=["DAPI", (2, "CD8a")])` and
+`mutate(..., channels=[1, 0], dtype="uint16")` use exact strings for names,
+integer indices, and `(selector, output_name)` pairs for renaming.
+
 #### Channel renaming
 
 Renaming is explicit and has one authoritative key mode.
@@ -519,6 +551,8 @@ Common conversion options:
 -o, --output PATH          Required TIFF file or NEW Zarr directory
 --output-format FORMAT     ome_tiff (default) or ome_zarr
 --series N                 Declared source image/series; default 0
+--channel NAME|INDEX       Repeatable channel selection in output order
+--named-channel NEW SRC    Select and rename one channel in output order
 --group PATH               Zarr image group within the store
 --z-index N, --t-index N    Restrict an OME axis; unselected axes stay complete
 --z-spacing-size VALUE     Physical step between Z sections (overrides source)

@@ -356,10 +356,68 @@ def concat_command(
     )
 
 
-@main.command("convert", context_settings=_CONTEXT_SETTINGS)
+def _crop_channel_selector(value: str) -> int | str:
+    """Parse an explicit index or an exact name without guessing numeric names."""
+    if value.startswith("name:"):
+        name = value[len("name:"):]
+        if not name:
+            raise click.UsageError("name: channel selectors require a non-empty source name")
+        return name
+    index = value[len("index:"):] if value.startswith("index:") else value
+    if _INDEX_KEY.fullmatch(index):
+        return int(index)
+    if value.startswith("index:"):
+        raise click.UsageError("index: selectors require a canonical zero-based integer")
+    if not value:
+        raise click.UsageError("Channel selectors must not be empty")
+    return value
+
+
+class _ChannelSelectionCommand(click.Command):
+    """Preserve occurrence order across repeatable channel-selection flags."""
+
+    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        _, _, order = self.make_parser(ctx).parse_args(args=list(args))
+        ctx.meta["_omeify_channel_order"] = tuple(
+            option.name for option in order
+            if option.name in {"selected_channels", "named_channels"}
+        )
+        return super().parse_args(ctx, args)
+
+
+def channel_options(function):
+    """The same two ordered logical-channel selectors for convert/mutate/crop."""
+    for option in reversed((
+        click.option("--channel", "selected_channels", multiple=True, metavar="NAME|INDEX",
+                     help="Select a source logical channel; repeat in output order."),
+        click.option("--named-channel", "named_channels", type=(str, str), multiple=True,
+                     metavar="OUTPUT_NAME NAME|INDEX",
+                     help="Select and rename a channel; intermix with --channel."),
+    )):
+        function = option(function)
+    return function
+
+
+def _ordered_cli_channels(selected_channels, named_channels):
+    """Recover exact mixed-option order using crop's source-selector grammar."""
+    selections = []
+    plain, named = iter(selected_channels), iter(named_channels)
+    for option in click.get_current_context().meta.get("_omeify_channel_order", ()):
+        if option == "selected_channels":
+            selections.append(_crop_channel_selector(next(plain)))
+        else:
+            output_name, source = next(named)
+            selections.append((_crop_channel_selector(source), output_name))
+    if len(selections) != len(selected_channels) + len(named_channels):
+        raise click.UsageError("Unable to determine source channel selection order")
+    return selections or None
+
+
+@main.command("convert", cls=_ChannelSelectionCommand, context_settings=_CONTEXT_SETTINGS)
 @source_options
 @stack_options
 @output_options
+@channel_options
 @click.argument(
     "input_path",
     type=str,
@@ -483,6 +541,8 @@ def convert_command(
     channel_name_field: str | None,
     rename_channels_json: Path | None,
     rename_channels_by: str | None,
+    selected_channels: tuple[str, ...],
+    named_channels: tuple[tuple[str, str], ...],
     preserve_rois: bool,
     omit_uuid: bool,
     output_json: Path | None,
@@ -511,6 +571,10 @@ def convert_command(
         rename_channels_json,
         rename_channels_by,  # type: ignore[arg-type]
     )
+
+    if named_channels and rename_channels_json is not None:
+        raise click.UsageError("Choose either --named-channel or --rename-channels-json")
+    channels = _ordered_cli_channels(selected_channels, named_channels)
 
     inputs = [input_path]
     if rename_channels_json is not None:
@@ -542,6 +606,7 @@ def convert_command(
             channel_name_field=channel_name_field,  # type: ignore[arg-type]
             rename_channels=rename_channels,
             rename_channels_by=rename_mode,
+            channels=channels,
             pixel_size=pixel_size,
             preserve_rois=preserve_rois,
             display_uuid=not omit_uuid,
@@ -566,10 +631,11 @@ def convert_command(
     )
 
 
-@main.command("mutate", context_settings=_CONTEXT_SETTINGS)
+@main.command("mutate", cls=_ChannelSelectionCommand, context_settings=_CONTEXT_SETTINGS)
 @source_options
 @stack_options
 @output_options
+@channel_options
 @click.argument(
     "input_path",
     type=str,
@@ -726,6 +792,8 @@ def mutate_command(
     channel_name_field: str | None,
     rename_channels_json: Path | None,
     rename_channels_by: str | None,
+    selected_channels: tuple[str, ...],
+    named_channels: tuple[tuple[str, str], ...],
     dtype: str | None,
     float32_mantissa_bits: int | None,
     range_mode: str | None,
@@ -766,6 +834,10 @@ def mutate_command(
         rename_channels_json,
         rename_channels_by,  # type: ignore[arg-type]
     )
+    if named_channels and rename_channels_json is not None:
+        raise click.UsageError("Choose either --named-channel or --rename-channels-json")
+    channels = _ordered_cli_channels(selected_channels, named_channels)
+
     inputs = [input_path]
     if rename_channels_json is not None:
         inputs.append(rename_channels_json)
@@ -794,6 +866,7 @@ def mutate_command(
             channel_name_field=channel_name_field,  # type: ignore[arg-type]
             rename_channels=rename_channels,
             rename_channels_by=rename_mode,
+            channels=channels,
             pixel_size=pixel_size,
             dtype=dtype,  # type: ignore[arg-type]
             float32_mantissa_bits=float32_mantissa_bits,
@@ -822,38 +895,10 @@ def mutate_command(
     )
 
 
-def _crop_channel_selector(value: str) -> int | str:
-    """Parse an explicit index or an exact name without guessing numeric names."""
-    if value.startswith("name:"):
-        name = value[len("name:"):]
-        if not name:
-            raise click.UsageError("name: channel selectors require a non-empty source name")
-        return name
-    index = value[len("index:"):] if value.startswith("index:") else value
-    if _INDEX_KEY.fullmatch(index):
-        return int(index)
-    if value.startswith("index:"):
-        raise click.UsageError("index: selectors require a canonical zero-based integer")
-    if not value:
-        raise click.UsageError("Channel selectors must not be empty")
-    return value
-
-
-class _CropCommand(click.Command):
-    """Preserve ordering across repeated --channel and --named-channel flags."""
-
-    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
-        _, _, order = self.make_parser(ctx).parse_args(args=list(args))
-        ctx.meta["_omeify_crop_channel_order"] = tuple(
-            option.name for option in order
-            if option.name in {"selected_channels", "named_channels"}
-        )
-        return super().parse_args(ctx, args)
-
-
-@main.command("crop", cls=_CropCommand, context_settings=_CONTEXT_SETTINGS)
+@main.command("crop", cls=_ChannelSelectionCommand, context_settings=_CONTEXT_SETTINGS)
 @source_options
 @output_options
+@channel_options
 @click.argument("input_path", type=str)
 @click.option("-o", "--output", "output_path", required=True,
               type=click.Path(dir_okay=True, path_type=Path),
@@ -881,11 +926,6 @@ class _CropCommand(click.Command):
 @click.option("--labels", is_flag=True,
               help="Declare a categorical label image; use lossless/nearest storage.")
 @click.option("--channel-name-field", type=click.Choice(["name", "biomarker", "auto"]), default=None)
-@click.option("--channel", "selected_channels", multiple=True, metavar="NAME|INDEX",
-              help="Select a source logical channel by name or zero-based index; repeat in output order.")
-@click.option("--named-channel", "named_channels", type=(str, str), multiple=True,
-              metavar="OUTPUT_NAME NAME|INDEX",
-              help="Select and rename one channel, preserving order with --channel.")
 @click.option("--rename-channels-json", type=click.Path(exists=True, dir_okay=False, path_type=Path),
               help="Rename selected or all channels using a source-name/index JSON mapping.")
 @click.option("--rename-channels-by", type=click.Choice(["name", "index"]), default=None,
@@ -947,16 +987,7 @@ def crop_command(
     renames, rename_mode = _load_channel_renames(
         rename_channels_json, rename_channels_by,  # type: ignore[arg-type]
     )
-    channel_selections = []
-    plain, named = iter(selected_channels), iter(named_channels)
-    for name in click.get_current_context().meta.get("_omeify_crop_channel_order", ()):
-        if name == "selected_channels":
-            channel_selections.append(_crop_channel_selector(next(plain)))
-        else:
-            output_name, source = next(named)
-            channel_selections.append((_crop_channel_selector(source), output_name))
-    if len(channel_selections) != len(selected_channels) + len(named_channels):
-        raise click.UsageError("Unable to determine source channel selection order")
+    channel_selections = _ordered_cli_channels(selected_channels, named_channels)
     try:
         if geojson_path == "-":
             from omeify.regions import MAX_GEOJSON_CHARS, load_geojson
@@ -983,7 +1014,7 @@ def crop_command(
             output_format=output_format, group=group, z=z, t=t, image_type=image_type,
             intrinsic_only=intrinsic_only,
             channel_name_field=channel_name_field,
-            channels=channel_selections if channel_selections else None,
+            channels=channel_selections,
             rename_channels=renames, rename_channels_by=rename_mode,
             pixel_size=_pixel_size_override(pixel_size_x, pixel_size_y, pixel_size_unit),
             compression=compression, jpeg_quality=jpeg_quality, jpeg_subsampling=jpeg_subsampling,
