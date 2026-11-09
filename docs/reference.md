@@ -792,12 +792,25 @@ for the reconstructed samples, generating its canonical
 ICC profile; scalar source channels do not supply an RGB color profile.
 
 For OME-TIFF, output defaults to **lossless Deflate** with **automatic pyramids**
-and 512-pixel tiles. Use `--pyramid-levels 0` to disable pyramid construction.
-For OME-Zarr, the same image uses canonical NGFF 0.5, lossless Zstd and a new
-store directory. Explicit lossy compression is not accepted. `-v` controls
-progress, and `--output-json FILE|-` exports the validated
-`omeify.extract_rgb/1` report including the nested writer verification.
-The destination is checked against source and report paths before writing.
+and 512-pixel tiles. **Explicit `--compression JPEG`** uses the normal RGB JPEG
+writer directly, with quality 90 and 4:2:2 chroma subsampling by default:
+
+```bash
+omeify extract-rgb mixed.ome.tiff -o recovered-jpeg.ome.tiff \
+  --encoding high-byte --background white --compression JPEG \
+  --jpeg-quality 90 --jpeg-subsampling 422
+```
+
+JPEG is lossy: pixel values can change in the base image and overviews. It uses
+the established JPEG color-space policy and TIFF verification, not an interim
+Deflate image or an independent encoder. `--jpeg-quality` accepts 1..100 and
+`--jpeg-subsampling` accepts `444|422|420|411`; they affect only TIFF JPEG.
+Use `--pyramid-levels 0` to disable pyramids. For OME-Zarr, the image uses
+canonical NGFF 0.5, lossless Zstd and a new store directory. JPEG is not
+supported for Zarr; explicit TIFF JPEG options with Zarr output are rejected.
+`-v` controls progress, and `--output-json FILE|-` exports the validated
+`omeify.extract_rgb/1` report including the nested writer verification and
+resolved JPEG settings. Source/report output-path safety remains unchanged.
 
 Python API:
 
@@ -807,9 +820,14 @@ from omeify import extract_rgb, probe_rgb
 sample = probe_rgb("mixed.ome.tiff")
 report = extract_rgb(
     "mixed.ome.tiff", "recovered.ome.tiff",
-    encoding="high-byte", name="H&E",  # Keep black by default.
+    encoding="high-byte", name="H&E",  # Keep black by default; lossless Deflate.
 )
-# Use background="white" explicitly if all-zero triples mean missing coverage.
+# Direct JPEG output, with no intermediate Deflate TIFF:
+report = extract_rgb(
+    "mixed.ome.tiff", "recovered-jpeg.ome.tiff",
+    encoding="high-byte", background="white", name="H&E",
+    compression="JPEG", jpeg_quality=90, jpeg_subsampling="422",
+)
 ```
 
 ### `omeify inspect`

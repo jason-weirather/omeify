@@ -279,11 +279,20 @@ are copied directly. By default, all-zero RGB triples remain black;
 optional fill is **not** tissue detection.
 
 The output uses **lossless Deflate** and Omeify's automatic RGB SubIFD pyramid
-(512-pixel tiles) by default, not the normal RGB JPEG storage policy. It
-retains pixel calibration, and the versioned operation report records the
-chosen source channels, bit-depth mapping, and background policy. Other
-formats can be selected explicitly using `--type` and `--output-format`.
-This is a deliberately transforming operation, **not** `convert`.
+(512-pixel tiles) by default. For smaller, lossy H&E files, select the same
+verified JPEG writer used by `convert` directly, without an intermediate TIFF:
+
+```bash
+omeify extract-rgb multiplex.ome.tiff -o recovered.he.ome.tiff \
+  --background white --compression JPEG --jpeg-quality 90 --jpeg-subsampling 422
+```
+
+JPEG is opt-in and changes decoded samples; Deflate remains the default.
+The output retains pixel calibration, and the versioned operation report records
+the chosen channels, bit-depth mapping and background policy, with JPEG settings
+in the nested writer report. Other formats can be selected using `--type` and
+`--output-format`; OME-Zarr remains lossless. This is a transforming operation,
+**not** `convert`.
 
 ### Concatenate OME-TIFF series
 

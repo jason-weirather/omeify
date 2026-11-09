@@ -227,6 +227,8 @@ def test_library_extract_rgb_uses_single_writer_and_validates_report(source_file
 
     def fake_writer(path, **kwargs):
         assert kwargs["compression"] == "Deflate"
+        assert kwargs["jpeg_quality"] == 90
+        assert kwargs["jpeg_subsampling"] == "422"
         assert kwargs["pyramid_levels"] is None
         assert kwargs["tile_size"] is None
         assert kwargs["downsample"] == "mean"
@@ -252,6 +254,46 @@ def test_library_extract_rgb_uses_single_writer_and_validates_report(source_file
     np.testing.assert_array_equal(written[1][0], expected)
 
 
+def test_library_direct_jpeg_passes_options_to_shared_writer(source_file, monkeypatch):
+    source, _, rgb = source_file
+    destination = source.with_name("direct-jpeg.ome.tiff")
+    settings = []
+    recovered = []
+
+    class SpyWriter:
+        def write(self, image):
+            recovered.append(image.asarray())
+            writer_report = _single_writer_fixture(destination, image)
+            writer_report["output_file"]["lossless_compression"] = False
+            writer_report["options"].update(
+                compression="JPEG", jpeg_quality=93, jpeg_subsampling="444",
+            )
+            writer_report["verification"]["jpeg_subsampling_matches_requested"] = True
+            validate_report(writer_report, "write_report.schema.json")
+            return writer_report
+
+    def fake_writer(path, **kwargs):
+        assert path == destination
+        settings.append(kwargs)
+        return SpyWriter()
+
+    monkeypatch.setattr("omeify.rgb_extraction.image_writer", fake_writer)
+    report = extract_rgb(source, destination, compression="JPEG", jpeg_quality=93,
+                         jpeg_subsampling="444", background="white", name="H&E")
+    assert settings[0]["compression"] == "JPEG"
+    assert settings[0]["jpeg_quality"] == 93
+    assert settings[0]["jpeg_subsampling"] == "444"
+    assert settings[0]["pyramid_levels"] is None
+    assert settings[0]["downsample"] == "mean"
+    expected = np.moveaxis(rgb, 0, -1).copy()
+    expected[:3, :3] = 255
+    np.testing.assert_array_equal(recovered[0], expected)
+    assert report["background"] == "white"
+    assert report["writer_report"]["options"]["jpeg_quality"] == 93
+    assert report["writer_report"]["options"]["jpeg_subsampling"] == "444"
+    validate_report(report, "rgb_extraction_report.schema.json")
+
+
 def test_cli_probe_and_options(source_file, monkeypatch):
     input_path, _, _ = source_file
     runner = CliRunner()
@@ -264,6 +306,7 @@ def test_cli_probe_and_options(source_file, monkeypatch):
     assert result.exit_code == 2 and "--probe" in result.output
     result = runner.invoke(main, ["extract-rgb", str(input_path), "--help"])
     assert result.exit_code == 0 and "--pyramid-levels" in result.output
+    assert "--jpeg-quality" in result.output and "--jpeg-subsampling" in result.output
     # Click may wrap the default across terminal help lines.
     assert "[default: keep]" in " ".join(result.output.split())
 
@@ -282,10 +325,16 @@ def test_cli_probe_and_options(source_file, monkeypatch):
     assert operation.call_args.kwargs["blue"] == "BLUE"
     assert operation.call_args.kwargs["name"] == "H&E"
     assert operation.call_args.kwargs["background"] == "keep"
+    assert operation.call_args.kwargs["jpeg_quality"] == 90
+    assert operation.call_args.kwargs["jpeg_subsampling"] == "422"
     result = runner.invoke(main, ["extract-rgb", str(input_path), "-o", str(out),
-                                  "--background", "white"])
+                                  "--background", "white", "--compression", "JPEG",
+                                  "--jpeg-quality", "93", "--jpeg-subsampling", "444"])
     assert result.exit_code == 0, result.output
     assert operation.call_args.kwargs["background"] == "white"
+    assert operation.call_args.kwargs["compression"] == "JPEG"
+    assert operation.call_args.kwargs["jpeg_quality"] == 93
+    assert operation.call_args.kwargs["jpeg_subsampling"] == "444"
 
 
 def test_cli_preflight_rejects_source_overwrite_and_report_collisions(source_file):
@@ -296,6 +345,99 @@ def test_cli_preflight_rejects_source_overwrite_and_report_collisions(source_fil
         result = runner.invoke(main, ["extract-rgb", str(source), *extra])
         assert result.exit_code != 0, result.output
     assert source.is_file()
+
+
+def test_jpeg_is_tiff_only_and_quality_options_are_checked(source_file, tmp_path):
+    source, _, _ = source_file
+    with pytest.raises(ValueError, match="compression"):
+        extract_rgb(source, tmp_path / "not-a-jpeg.zarr", output_format="ome_zarr",
+                    compression="JPEG")
+    assert not (tmp_path / "not-a-jpeg.zarr").exists()
+
+    runner = CliRunner()
+    for options in (
+        ("--output-format", "ome_zarr", "--compression", "JPEG"),
+        ("--output-format", "ome_zarr", "--jpeg-quality", "94"),
+        ("--output-format", "ome_zarr", "--jpeg-subsampling", "444"),
+        ("--compression", "JPEG", "--jpeg-quality", "0"),
+        ("--compression", "JPEG", "--jpeg-subsampling", "unknown"),
+    ):
+        result = runner.invoke(main, ["extract-rgb", str(source),
+                                      "-o", str(tmp_path / "invalid.ome.zarr"), *options])
+        assert result.exit_code != 0, (options, result.output)
+    assert not (tmp_path / "invalid.ome.zarr").exists()
+
+
+@pytest.mark.parametrize("subsampling", ["422", "444"])
+@pytest.mark.parametrize("route", ["library", "cli"])
+def test_direct_jpeg_roundtrip_and_pyramids(tmp_path, subsampling, route):
+    """Real TIFF codec, OME XSD, JPEG color and base/SubIFD readback, no intermediates."""
+    colors = np.array([
+        [0, 0, 0], [255, 255, 255], [242, 199, 220], [94, 65, 139],
+    ], dtype=np.uint8)
+    pixels = np.zeros((3 * 64, 4 * 64, 3), dtype=np.uint8)
+    for row in range(3):
+        for column in range(4):
+            pixels[row * 64:(row + 1) * 64, column * 64:(column + 1) * 64] = (
+                colors[(row + column) % len(colors)]
+            )
+    source = tmp_path / "three-color-channels.ome.tiff"
+    channels = (np.moveaxis(pixels, -1, 0).astype(np.uint16) * 257)
+    tifffile.imwrite(source, channels, ome=True, photometric="minisblack", metadata={
+        "axes": "CYX", "Channel": {"Name": ["RED", "GREEN", "BLUE"]},
+        "PhysicalSizeX": SIZE.x, "PhysicalSizeY": SIZE.y,
+        "PhysicalSizeXUnit": "µm", "PhysicalSizeYUnit": "µm",
+    })
+    output = tmp_path / f"direct-{route}-{subsampling}.ome.tiff"
+    args = dict(encoding="high-byte", background="white", compression="JPEG",
+                tile_size=64, pyramid_levels=2, overwrite=False)
+    if subsampling != "422":  # The one-flag JPEG route must pick up 90/4:2:2 defaults.
+        args.update(jpeg_quality=90, jpeg_subsampling=subsampling)
+    if route == "library":
+        report = extract_rgb(source, output, name="H&E", **args)
+    else:
+        command = ["extract-rgb", str(source), "-o", str(output), "--name", "H&E",
+                   "--encoding", "high-byte", "--background", "white",
+                   "--compression", "JPEG", "--tile-size", "64",
+                   "--pyramid-levels", "2", "--no-overwrite", "--output-json", "-"]
+        if subsampling != "422":
+            command += ["--jpeg-quality", "90", "--jpeg-subsampling", subsampling]
+        result = CliRunner().invoke(main, command)
+        assert result.exit_code == 0, result.output
+        report = json.loads(result.output)
+    validate_report(report, "rgb_extraction_report.schema.json")
+    options = report["writer_report"]["options"]
+    assert options["compression"] == "JPEG"
+    assert options["jpeg_quality"] == 90
+    assert options["jpeg_subsampling"] == subsampling
+    assert not report["writer_report"]["output_file"]["lossless_compression"]
+    assert report["writer_report"]["verification"]["jpeg_subsampling_matches_requested"]
+    assert report["background"] == "white"
+    assert not any(p.name.startswith("direct-") and p != output for p in tmp_path.iterdir())
+
+    expected = pixels.copy()
+    expected[np.all(pixels == 0, axis=-1)] = 255
+    sample_y = np.arange(3) * 64 + 32
+    sample_x = np.arange(4) * 64 + 32
+    with tifffile.TiffFile(output) as tiff, OMETiffReader(output) as image:
+        assert image.image_type == "rgb" and image.channel_names == ("H&E",)
+        assert image.pixel_size == SIZE
+        assert len(tiff.pages) == 1 and len(tiff.series[0].levels) == 3
+        for level in range(3):
+            page = tiff.series[0].levels[level].pages[0].aspage()
+            assert int(page.compression) == int(tifffile.COMPRESSION.JPEG)
+            assert int(page.photometric) == (2 if subsampling == "444" else 6)
+            assert tuple(page.tags["YCbCrSubSampling"].value) == (
+                (1, 1) if subsampling == "444" else (2, 1)
+            )
+            assert page.is_tiled and page.samplesperpixel == 3
+            observed = image.asarray(level=level)
+            np.testing.assert_allclose(
+                observed[(sample_y // (2 ** level))[:, None],
+                         (sample_x // (2 ** level))[None, :]],
+                expected[sample_y[:, None], sample_x],
+                atol=12, rtol=0,
+            )
 
 
 def test_real_tiff_writer_roundtrip_pyramid_and_values(source_file, tmp_path):

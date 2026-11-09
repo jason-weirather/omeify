@@ -1058,7 +1058,13 @@ def crop_command(
               help="Output logical RGB channel name, e.g. 'H&E'.")
 @click.option("--probe", is_flag=True, help="Sample five bounded regions; print encoding diagnostics, do not write.")
 @click.option("--compression", default=None,
-              help="Lossless TIFF: Deflate (default), LZW, ZSTD, Uncompressed; Zarr: ZSTD (default), Gzip, Uncompressed.")
+              help="TIFF: Deflate (default), LZW, ZSTD, Uncompressed or JPEG (lossy); Zarr: ZSTD (default), Gzip, Uncompressed.")
+@click.option("--jpeg-quality", type=click.IntRange(min=1, max=100),
+              default=DEFAULT_JPEG_QUALITY, show_default=True,
+              help="TIFF JPEG encoder quality; applies only with --compression JPEG.")
+@click.option("--jpeg-subsampling", type=click.Choice(["444", "422", "420", "411"]),
+              default=DEFAULT_JPEG_SUBSAMPLING, show_default=True,
+              help="TIFF JPEG chroma subsampling; applies only with --compression JPEG.")
 @click.option("--tile-size", type=click.IntRange(min=16), default=None,
               help="Output tile edge; default 512 for RGB.")
 @click.option("--pyramid-levels", type=click.IntRange(min=0), default=None,
@@ -1079,6 +1085,7 @@ def extract_rgb_command(
     output_format: str, input_path: str, output_path: Path | None, input_type: str,
     series: int, channel_name_field: str | None, red: str, green: str, blue: str,
     encoding: str, background: str, name: str, probe: bool, compression: str | None,
+    jpeg_quality: int, jpeg_subsampling: str,
     tile_size: int | None, pyramid_levels: int | None, workers: int | None,
     cache_directory: Path | None, pixel_size_x: float | None, pixel_size_y: float | None,
     pixel_size_unit: str | None, output_json: Path | None, overwrite: bool, verbose: int,
@@ -1087,7 +1094,8 @@ def extract_rgb_command(
 
     RED/GREEN/BLUE select three source scalar channels; they do not need to be
     adjacent. The 16-to-8-bit mapping is explicit (default high-byte), output
-    compression is lossless, and a pyramidal RGB image is built automatically.
+    compression defaults to lossless Deflate, with opt-in JPEG for OME-TIFF.
+    A pyramidal RGB image is built automatically.
     This may change pixel values: it is NOT a regular fidelity-preserving convert.
     """
     configure_logging(verbose)
@@ -1136,7 +1144,8 @@ def extract_rgb_command(
             red=selectors[0], green=selectors[1], blue=selectors[2],
             encoding=encoding, background=background, name=name,
             pixel_size=_pixel_size_override(pixel_size_x, pixel_size_y, pixel_size_unit),
-            compression=compression, tile_size=tile_size,
+            compression=compression, jpeg_quality=jpeg_quality,
+            jpeg_subsampling=jpeg_subsampling, tile_size=tile_size,
             pyramid_levels=pyramid_levels, max_workers=workers,
             overwrite=overwrite, cache_directory=cache_directory,
         )

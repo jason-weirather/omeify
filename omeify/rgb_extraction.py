@@ -13,6 +13,11 @@ from typing import Literal
 
 import numpy as np
 
+from .io._writer.configuration import (
+    DEFAULT_JPEG_QUALITY,
+    DEFAULT_JPEG_SUBSAMPLING,
+    JPEGSubsampling,
+)
 from .io.base import Image, RGBImage
 from .io.image_metadata import ImageLevel, ImageMetadata, integer
 from .io.image_source import ImageSource
@@ -230,7 +235,10 @@ def extract_rgb(
     red: RGBSelector = "RED", green: RGBSelector = "GREEN", blue: RGBSelector = "BLUE",
     encoding: RGBEncoding = "auto", background: RGBBackground = "keep",
     name: str = "RGB", pixel_size: PixelSize | None = None,
-    compression: str | None = None, tile_size: int | None = None,
+    compression: str | None = None,
+    jpeg_quality: int = DEFAULT_JPEG_QUALITY,
+    jpeg_subsampling: JPEGSubsampling = DEFAULT_JPEG_SUBSAMPLING,
+    tile_size: int | None = None,
     pyramid_levels: int | None = None, max_workers: int | None = None,
     overwrite: bool = True, cache_directory: str | Path | None = None,
 ) -> dict:
@@ -239,22 +247,24 @@ def extract_rgb(
     For uint16 sources, ``auto`` chooses high-byte (also reverses x256 and x257
     expansions). For uint8 sources, it chooses native. ``keep`` is the default
     and preserves black; opt-in ``white`` converts exact all-zero source triples.
-    Compression is lossless (TIFF Deflate or Zarr Zstd by default), pyramids are
-    automatic, and no full-slide array is materialized. Lower bits can be discarded,
-    so this operation must not be confused with fidelity-preserving ``convert``.
+    TIFF output defaults to lossless Deflate, but explicit JPEG uses the shared
+    RGB encoder (quality 90, 4:2:2 by default). Zarr remains lossless Zstd by
+    default. Pyramids are automatic; no full-slide array is materialized. Lower
+    bits can be discarded, so this is not fidelity-preserving ``convert``.
     """
     if input_type not in PLANAR_INPUT_TYPES:
         raise ValueError("extract-rgb supports only planar source types")
     if not isinstance(overwrite, bool):
         raise TypeError("overwrite must be a boolean")
     series = integer(series, "series")
-    # Explicitly choose lossless compression rather than RGB's usual JPEG default.
-    codecs = ({"deflate", "lzw", "zstd", "uncompressed"} if output_format == "ome_tiff"
-              else {"zstd", "gzip", "uncompressed"})
+    # Keep the extractor's lossless default; JPEG must be explicitly requested.
+    # The TIFF writer owns JPEG validation, encoding, pyramids and verification.
+    codecs = ({"deflate", "lzw", "zstd", "uncompressed", "jpeg"}
+              if output_format == "ome_tiff" else {"zstd", "gzip", "uncompressed"})
     if compression is not None and (
         not isinstance(compression, str) or compression.lower() not in codecs
     ):
-        raise ValueError(f"extract-rgb requires lossless {output_format} compression: {sorted(codecs)}")
+        raise ValueError(f"Unsupported {output_format} extract-rgb compression; choose from {sorted(codecs)}")
     resolved_codec = compression or ("Deflate" if output_format == "ome_tiff" else "ZSTD")
     source_file, output_file = validate_image_paths(
         input_path, output_path, overwrite=overwrite, input_type=input_type,
@@ -275,6 +285,7 @@ def extract_rgb(
         with rgb:
             result = image_writer(
                 output_file, output_format=output_format, compression=resolved_codec,
+                jpeg_quality=jpeg_quality, jpeg_subsampling=jpeg_subsampling,
                 tile_size=tile_size, pyramid_levels=pyramid_levels, downsample="mean",
                 max_workers=max_workers, overwrite=overwrite, cache_directory=cache_directory,
             ).write(rgb)
