@@ -1051,9 +1051,9 @@ def crop_command(
 @click.option("--encoding", type=click.Choice(["auto", "native", "high-byte", "rounded", "low-byte"]),
               default="auto", show_default=True,
               help="uint16 auto=high-byte (x256/x257 recovery), uint8 auto=native; no normalization.")
-@click.option("--background", type=click.Choice(["white", "keep"]),
-              default="white", show_default=True,
-              help="White replaces only original all-zero RGB triples; keep leaves black untouched.")
+@click.option("--background", type=click.Choice(["keep", "white"]),
+              default="keep", show_default=True,
+              help="Keep preserves black; white replaces only original all-zero RGB triples.")
 @click.option("--name", default="RGB", show_default=True,
               help="Output logical RGB channel name, e.g. 'H&E'.")
 @click.option("--probe", is_flag=True, help="Sample five bounded regions; print encoding diagnostics, do not write.")

@@ -766,8 +766,8 @@ omeify extract-rgb mixed.ome.tiff --probe
 # Numeric/renamed channels are supported (zero-based indices).
 omeify extract-rgb mixed.ome.tiff -o recovered.ome.tiff \
   --red index:4 --green index:5 --blue index:6 --encoding high-byte
-# Preserve black (0,0,0) pixels instead of using white for empty regions.
-omeify extract-rgb mixed.ome.tiff -o recovered.ome.tiff --background keep
+# Opt in to treating original black (0,0,0) pixels as white background.
+omeify extract-rgb mixed.ome.tiff -o recovered.ome.tiff --background white
 ```
 
 Channel names are exact and case-sensitive; `--red`, `--green`, and `--blue`
@@ -784,10 +784,11 @@ rounding, and `low-byte` requires every processed value to be <=255. The
 mapping cannot recover genuine 16-bit color precision. Probe output examines
 five small windows, **not** the full slide, and cannot guarantee the encoding.
 
-By default, exact all-zero source RGB triples become `(255,255,255)`. This
-assumes black means missing/background and does not infer missingness from
-stains or near-zero intensities. `--background keep` retains black. The OME
-writer assumes sRGB for the reconstructed samples, generating its canonical
+By default, `--background keep` preserves all-zero source RGB triples as
+`(0,0,0)`. Opt-in `--background white` converts only those exact triples to
+`(255,255,255)`. This assumes black means missing/background and does not infer
+missingness from stains or near-zero intensities. The OME writer assumes sRGB
+for the reconstructed samples, generating its canonical
 ICC profile; scalar source channels do not supply an RGB color profile.
 
 For OME-TIFF, output defaults to **lossless Deflate** with **automatic pyramids**
@@ -806,8 +807,9 @@ from omeify import extract_rgb, probe_rgb
 sample = probe_rgb("mixed.ome.tiff")
 report = extract_rgb(
     "mixed.ome.tiff", "recovered.ome.tiff",
-    encoding="high-byte", background="white", name="H&E",
+    encoding="high-byte", name="H&E",  # Keep black by default.
 )
+# Use background="white" explicitly if all-zero triples mean missing coverage.
 ```
 
 ### `omeify inspect`

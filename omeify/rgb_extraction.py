@@ -73,13 +73,13 @@ def _resolved_encoding(dtype: np.dtype, encoding: RGBEncoding) -> str:
 
 
 def decode_rgb(
-    values: np.ndarray, *, encoding: str, background: RGBBackground = "white",
+    values: np.ndarray, *, encoding: str, background: RGBBackground = "keep",
 ) -> np.ndarray:
     """Convert three source CYX planes to interleaved uint8 RGB.
 
-    ``white`` changes only original (0,0,0) triples, not values which become zero
-    through 16-bit decoding. It is an explicit missing-data interpretation, not
-    a stain normalization or inference of true tissue absence.
+    By default, ``keep`` preserves original black triples. Opt-in ``white`` changes
+    only original (0,0,0) triples, not values which become zero through 16-bit
+    decoding. It is not stain normalization or inference of true tissue absence.
     """
     if not isinstance(values, np.ndarray) or values.ndim != 3 or values.shape[0] != 3:
         raise ValueError("RGB recovery expects three CYX source planes")
@@ -228,7 +228,7 @@ def extract_rgb(
     intrinsic_only: bool = False, storage_options: dict | None = None,
     image_type: str | None = None, channel_name_field: str | None = None,
     red: RGBSelector = "RED", green: RGBSelector = "GREEN", blue: RGBSelector = "BLUE",
-    encoding: RGBEncoding = "auto", background: RGBBackground = "white",
+    encoding: RGBEncoding = "auto", background: RGBBackground = "keep",
     name: str = "RGB", pixel_size: PixelSize | None = None,
     compression: str | None = None, tile_size: int | None = None,
     pyramid_levels: int | None = None, max_workers: int | None = None,
@@ -237,11 +237,11 @@ def extract_rgb(
     """Write an 8-bit RGB image from three scalar channels with an explicit policy.
 
     For uint16 sources, ``auto`` chooses high-byte (also reverses x256 and x257
-    expansions). For uint8 sources, it chooses native. ``white`` converts only
-    exact all-zero source triples to white; ``keep`` preserves them. Compression
-    is lossless (TIFF Deflate or Zarr Zstd by default), pyramids are automatic,
-    and no full-slide array is materialized. Lower bits can be discarded, so this
-    operation must not be confused with fidelity-preserving ``convert``.
+    expansions). For uint8 sources, it chooses native. ``keep`` is the default
+    and preserves black; opt-in ``white`` converts exact all-zero source triples.
+    Compression is lossless (TIFF Deflate or Zarr Zstd by default), pyramids are
+    automatic, and no full-slide array is materialized. Lower bits can be discarded,
+    so this operation must not be confused with fidelity-preserving ``convert``.
     """
     if input_type not in PLANAR_INPUT_TYPES:
         raise ValueError("extract-rgb supports only planar source types")

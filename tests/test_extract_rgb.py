@@ -57,17 +57,31 @@ def test_high_byte_recovers_expanded_eight_bit_samples(factor):
         [[0, 160, 175], [240, 19, 23]],
     ], dtype=np.uint16) * factor
     expected = np.moveaxis(values // factor, 0, -1).astype(np.uint8)
-    np.testing.assert_array_equal(decode_rgb(values, encoding="high-byte", background="keep"), expected)
-    expected[0, 0] = 255
     np.testing.assert_array_equal(decode_rgb(values, encoding="high-byte"), expected)
+    white_expected = expected.copy()
+    white_expected[0, 0] = 255
+    np.testing.assert_array_equal(
+        decode_rgb(values, encoding="high-byte", background="white"), white_expected
+    )
 
 
 def test_white_background_uses_original_zero_triplets_only():
     values = np.array([[[0, 1, 256]], [[0, 0, 0]], [[0, 1, 0]]], dtype=np.uint16)
-    actual = decode_rgb(values, encoding="high-byte")
-    np.testing.assert_array_equal(actual[0], [[255, 255, 255], [0, 0, 0], [1, 0, 0]])
     np.testing.assert_array_equal(
-        decode_rgb(values, encoding="high-byte", background="keep")[0, 0], [0, 0, 0]
+        decode_rgb(values, encoding="high-byte")[0],
+        [[0, 0, 0], [0, 0, 0], [1, 0, 0]],
+    )
+    actual = decode_rgb(values, encoding="high-byte", background="white")
+    np.testing.assert_array_equal(actual[0], [[255, 255, 255], [0, 0, 0], [1, 0, 0]])
+
+
+def test_uint8_native_keeps_black_by_default():
+    values = np.array([[[0, 34]], [[0, 55]], [[0, 66]]], dtype=np.uint8)
+    expected = np.array([[[0, 0, 0], [34, 55, 66]]], dtype=np.uint8)
+    np.testing.assert_array_equal(decode_rgb(values, encoding="native"), expected)
+    expected[0, 0] = 255
+    np.testing.assert_array_equal(
+        decode_rgb(values, encoding="native", background="white"), expected
     )
 
 
@@ -223,13 +237,19 @@ def test_library_extract_rgb_uses_single_writer_and_validates_report(source_file
     validate_report(report, "rgb_extraction_report.schema.json")
     assert report["schema"] == "omeify.extract_rgb/1"
     assert report["requested_encoding"] == "auto" and report["encoding"] == "high-byte"
-    assert report["background"] == "white" and report["output_name"] == "H&E"
+    assert report["background"] == "keep" and report["output_name"] == "H&E"
     assert [c["source_index"] for c in report["channels"]] == [3, 5, 1]
     assert written[0][1:] == (("H&E",), SIZE)
     expected = np.moveaxis(rgb, 0, -1).copy()
-    expected[:3, :3] = 255
     np.testing.assert_array_equal(written[0][0], expected)
     json.dumps(report, allow_nan=False)
+
+    white_report = extract_rgb(path, destination.with_name("HE-white.ome.tiff"),
+                               name="H&E", background="white")
+    validate_report(white_report, "rgb_extraction_report.schema.json")
+    assert white_report["background"] == "white"
+    expected[:3, :3] = 255
+    np.testing.assert_array_equal(written[1][0], expected)
 
 
 def test_cli_probe_and_options(source_file, monkeypatch):
@@ -244,6 +264,8 @@ def test_cli_probe_and_options(source_file, monkeypatch):
     assert result.exit_code == 2 and "--probe" in result.output
     result = runner.invoke(main, ["extract-rgb", str(input_path), "--help"])
     assert result.exit_code == 0 and "--pyramid-levels" in result.output
+    # Click may wrap the default across terminal help lines.
+    assert "[default: keep]" in " ".join(result.output.split())
 
     out = input_path.parent / "result.ome.tiff"
     report = {"schema": "omeify.extract_rgb/1", "writer_report": {
@@ -259,6 +281,11 @@ def test_cli_probe_and_options(source_file, monkeypatch):
     assert operation.call_args.kwargs["green"] == 5
     assert operation.call_args.kwargs["blue"] == "BLUE"
     assert operation.call_args.kwargs["name"] == "H&E"
+    assert operation.call_args.kwargs["background"] == "keep"
+    result = runner.invoke(main, ["extract-rgb", str(input_path), "-o", str(out),
+                                  "--background", "white"])
+    assert result.exit_code == 0, result.output
+    assert operation.call_args.kwargs["background"] == "white"
 
 
 def test_cli_preflight_rejects_source_overwrite_and_report_collisions(source_file):
@@ -278,13 +305,13 @@ def test_real_tiff_writer_roundtrip_pyramid_and_values(source_file, tmp_path):
     report = extract_rgb(path, out, name="H&E", tile_size=16, pyramid_levels=2,
                          overwrite=False)
     assert report["writer_report"]["pyramid"]["subresolution_count"] == 2
+    assert report["background"] == "keep"
     with OMETiffReader(out) as image:
         assert image.image_type == "rgb" and image.axes == "YXS"
         assert image.dtype == np.dtype("uint8") and image.channel_names == ("H&E",)
         assert image.pixel_size == SIZE
         assert len(image.levels) == 3
         expected = np.moveaxis(rgb, 0, -1).copy()
-        expected[:3, :3] = 255
         np.testing.assert_array_equal(image.asarray(), expected)
     with tifffile.TiffFile(out) as tiff:
         assert len(tiff.pages) == 1

@@ -274,8 +274,9 @@ For uint16 input, `--encoding auto` (default) takes the high byte. This
 reverses both `value8*256` and `value8*257` expansions, but can discard real
 16-bit precision. Choose `--encoding rounded` for continuous full-range
 uint16 data or `low-byte` when values are entirely 0..255. uint8 channels
-are copied directly. By default, original all-zero RGB triples become white;
-`--background keep` retains true black. This fill is **not** tissue detection.
+are copied directly. By default, all-zero RGB triples remain black;
+`--background white` explicitly replaces only those triples with white. This
+optional fill is **not** tissue detection.
 
 The output uses **lossless Deflate** and Omeify's automatic RGB SubIFD pyramid
 (512-pixel tiles) by default, not the normal RGB JPEG storage policy. It
