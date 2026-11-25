@@ -27,8 +27,8 @@ actual contract. Periodically consolidate duplicate cases without weakening cove
 
 ## Ordinary development
 
-Create a dedicated environment rather than upgrading an active analysis or model
-inference environment. From the repository root, using an installed Python 3.11:
+Create a dedicated environment rather than upgrading an active analysis
+environment. From the repository root, using an installed Python 3.11:
 
 ```bash
 python3.11 -m venv .venv
@@ -84,8 +84,6 @@ a test dependency, not a runtime image-model framework. Absence of the optional
 model package is reported as a skip. A broken installation or missing versioned
 model inside an installed package must fail rather than masquerade as absence.
 
-The optional `intelligence` integration retains its separate Python 3.13+
-requirements. Ordinary image tests neither require nor call an external model.
 The Java Bio-Formats readback test remains opt-in through `OMEIFY_BIOFORMATS_JAR`.
 A skipped optional integration does not establish compatibility with that consumer.
 Required Zarr, HTTP, TIFF codec, and OME XSD checks are never optional integrations.

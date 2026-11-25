@@ -1,4 +1,4 @@
-"""Display escaping; serialized source and model values stay unchanged."""
+"""Display escaping; serialized source values stay unchanged."""
 from __future__ import annotations
 
 

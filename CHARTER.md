@@ -119,16 +119,15 @@ multi-Z physical-size checklist.
 9. **Keep the core runtime focused.** Use established libraries for codecs,
    containers, and transport rather than duplicating them. Core TIFF and
    local/HTTP(S) Zarr operations must not require a JVM, viewer, segmentation
-   framework, or optional S3/intelligence dependencies. Independent
-   interoperability tests may use optional external consumers.
+   framework, or optional S3 dependencies. Independent interoperability tests
+   may use optional external consumers.
 
-10. **Isolate heavyweight and experimental features.** Substantial dependencies
-    belong in explicit installation extras: S3 via `omeify[s3]` and intelligence
-    via `omeify[intelligence]`. Intelligence remains a work in progress; this
-    charter makes no assumptions about its eventual features, contracts, or
-    guarantees. Experimentation must stay within that optional capability,
-    without altering core operations, public APIs, or their established behavior.
-    The core must work independently of either extra.
+10. **Keep extensions within image I/O.** Optional transports such as S3 belong
+    in explicit installation extras (`omeify[s3]`); core operations remain
+    independent of those extras. Model-driven interpretation, image question
+    answering, and proposed regions belong in separate consuming applications.
+    Those applications own model configuration, prompts, and inference response
+    contracts, and use Omeify's public image, inspection, and geometry interfaces.
 
 11. **Publish safely and claim only what was checked.** Protect inputs and existing
     destinations, stage output, validate metadata and storage, and verify decoded

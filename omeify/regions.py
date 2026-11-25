@@ -125,7 +125,7 @@ def _geometry_polygons(geometry: Any, *, depth: int = 0) -> PolygonGeometry:
 
 @dataclass(frozen=True)
 class Region:
-    index: int  # One-based input order, never a model-assigned identifier.
+    index: int  # One-based input order, independent of feature identifiers.
     name: str | None
     bounds: tuple[float, float, float, float]
     polygons: PolygonGeometry

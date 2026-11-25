@@ -4,32 +4,21 @@ import html
 import json
 import math
 import re
-import shutil
-import textwrap
-from collections.abc import Collection
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Self
+from typing import Any, Self
 
 import numpy as np
 import tifffile
 from lxml import etree
 
-from omeify.intelligence import (
-    DEFAULT_ALLOWED_SCOPES,
-    DEFAULT_MAX_METADATA_CHARS,
-    DEFAULT_MAX_OUTPUT_TOKENS,
-)
 from omeify.reports import report_validator
 from omeify.terminal import escape_terminal
 from omeify.utils.miti_header_validator import validate_miti_ome_tiff_header
 
-if TYPE_CHECKING:
-    from sheetbend import Registry
-
 _INSPECTION_SCHEMA_RESOURCE = "omeify.schemas/tiff_inspection.schema.json"
-_INSPECTION_SCHEMA_VERSION = "2.0"
+_INSPECTION_SCHEMA_VERSION = "3.0"
 _DEFAULT_DETAIL = 1
 _DEFAULT_MAX_TEXT_LENGTH = 240
 _MAX_XML_CHILDREN = 100
@@ -783,165 +772,6 @@ def _calibration_tree(check: dict[str, Any], *, detail: int) -> _TreeNode:
     return root
 
 
-def _intelligence_tree(report: dict[str, Any], max_text_length: int | None) -> _TreeNode:
-    """Render the validated JSON view, never parse model-authored display text."""
-
-    def display(value: str) -> str:
-        # Make terminal escapes, control codes and bidi controls visible. Leave
-        # scientific Unicode (including µm) intact. JSON retains original values.
-        return escape_terminal(value)
-
-    def node(text: str) -> _TreeNode:
-        return _TreeNode(textwrap.fill(display(text), width=96, break_long_words=False))
-
-    source = report["source"]
-    root = node(
-        f"Metadata intelligence (advisory): {source['name']} [{source['scope']}] / {source['model']}"
-    )
-    catalog = {record["id"]: record for record in report["records"]}
-
-    def add_evidence(parent: _TreeNode, statement: dict[str, Any]) -> None:
-        ids = dict.fromkeys(evidence["record_id"] for evidence in statement["evidence"])
-        for record_id in ids:
-            record = catalog[record_id]
-            origin = record["locations"][0]
-            repeats = f" ({record['occurrences']} occurrences)" if record["occurrences"] > 1 else ""
-            kind = "Computed evidence" if record["origin"] == "computed" else "Evidence"
-            parent.children.append(node(f"{kind} {record_id}: {origin}{repeats}"))
-
-    summary = report["summary"]
-    overview = node("Overview: " + summary["overview"]["text"])
-    add_evidence(overview, summary["overview"])
-    root.children.append(overview)
-    categories = {
-        "date": "Dates", "identifier": "Identifiers", "path": "Embedded paths / filenames",
-        "acquisition": "Acquisition / instrument", "channel": "Channels / markers",
-        "calibration": "Spatial calibration", "processing": "Software / processing",
-        "other": "Other useful metadata",
-    }
-    for category, label in categories.items():
-        findings = [item for item in summary["findings"] if item["category"] == category]
-        if not findings:
-            if category in {"date", "identifier", "path"}:
-                root.children.append(node(label + ": not reported in the supplied metadata"))
-            continue
-        group = node(f"{label} ({len(findings)})")
-        for finding in findings:
-            value = _truncate_text(finding["value"], max_text_length)[0]
-            item = node(f"{finding['label']}: {value}")
-            item.children.append(node(finding["interpretation"]))
-            add_evidence(item, finding)
-            group.children.append(item)
-        root.children.append(group)
-    if summary["cautions"]:
-        cautions = node("Points to review")
-        for statement in summary["cautions"]:
-            item = node(statement["text"])
-            add_evidence(item, statement)
-            cautions.children.append(item)
-        root.children.append(cautions)
-    coverage = report["coverage"]
-    omitted = coverage["omitted"]
-    incomplete = (
-        coverage["scan_limited"] or coverage["records_truncated"]
-        or coverage["records_included"] < coverage["records_available"]
-        or any(value for key, value in omitted.items() if key != "binary_or_large_arrays")
-    )
-    coverage_node = node(
-        f"Coverage{' (LIMITED)' if incomplete else ''}: "
-        f"{coverage['records_included']}/{coverage['records_available']} collected records supplied, "
-        f"{coverage['ifds_scanned']} TIFF directories, {coverage['metadata_chars']:,} metadata characters"
-    )
-    if coverage.get("computed_records_available"):
-        coverage_node.children.append(node(
-            f"Computed calibration context: {coverage['computed_records_included']}/"
-            f"{coverage['computed_records_available']} series checks supplied."
-        ))
-    if coverage["records_truncated"]:
-        coverage_node.children.append(node(
-            f"{coverage['records_truncated']} supplied records contain value excerpts."
-        ))
-    if coverage["scan_limited"]:
-        coverage_node.children.append(node("Directory or metadata scan was incomplete."))
-    for key, value in omitted.items():
-        if value:
-            coverage_node.children.append(node(f"Omitted {key.replace('_', ' ')}: {value}"))
-    coverage_node.children.extend(node(warning) for warning in coverage["warnings"])
-    root.children.append(coverage_node)
-    root.children.append(node(
-        "Values and quotations come from cited records; interpretation may be wrong or incomplete. "
-        "No raster pixels inspected. This is not a deidentification or sharing clearance."
-    ))
-    return root
-
-
-def _question_block(report: dict[str, Any]) -> str:
-    """Render one plain terminal answer, keeping exact unwrapped evidence in JSON."""
-
-    width = max(24, min(100, shutil.get_terminal_size(fallback=(88, 24)).columns))
-
-    def wrap(value: str, *, prefix: str = "", continuation: str | None = None) -> str:
-        # Escape ANSI, CR, backspace, bidi and other controls. Allow intentional
-        # line breaks, but never let a question or model response control the terminal.
-        safe = escape_terminal(value, multiline=True)
-        return "\n".join(
-            textwrap.fill(
-                line, width=width, initial_indent=prefix,
-                subsequent_indent=prefix if continuation is None else continuation,
-                break_long_words=True, break_on_hyphens=False,
-            ) if line.strip() else ""
-            for line in safe.split("\n")
-        )
-
-    answer = report["answer"]
-    lines = ["Image question (advisory)", "-" * min(width, 32)]
-    lines.append(wrap("Question: " + report["question"]))
-    status = {"answered": "Answer:", "partial": "Answer (partial):",
-              "unavailable": "Answer (unavailable):"}[answer["status"]]
-    lines.extend(["", status])
-    for index, paragraph in enumerate(answer["paragraphs"]):
-        if index:
-            lines.append("")
-        lines.append(wrap(paragraph["text"], prefix="  "))
-    if answer["items"]:
-        lines.append("")
-        for item in answer["items"]:
-            lines.append(wrap(
-                item["label"] + ": " + item["value"], prefix="  - ", continuation="    ",
-            ))
-    for caution in answer["cautions"]:
-        lines.extend(["", wrap("Note: " + caution["text"], prefix="  ")])
-    source = report["source"]
-    lines.extend(["", wrap(
-        f"Source: {source['name']} [{source['scope']}] / {source['model']}"
-    )])
-    ids = list(dict.fromkeys(
-        evidence["record_id"]
-        for statement in [*answer["paragraphs"], *answer["items"], *answer["cautions"]]
-        for evidence in statement["evidence"]
-    ))
-    if ids:
-        suffix = f" (+{len(ids) - 8} more)" if len(ids) > 8 else ""
-        lines.append(wrap(
-            "Evidence: " + ", ".join(ids[:8]) + suffix + "; full citations in --json."
-        ))
-    coverage = report["coverage"]
-    if (
-        coverage["scan_limited"] or coverage["records_truncated"]
-        or coverage["records_included"] < coverage["records_available"]
-        or any(value for key, value in coverage["omitted"].items()
-               if key != "binary_or_large_arrays")
-    ):
-        lines.append(wrap(
-            f"Coverage limited: {coverage['records_included']}/{coverage['records_available']} "
-            "collected records supplied; omissions or excerpts are detailed in --json."
-        ))
-    lines.append(wrap(
-        "Metadata only; no raster pixels examined. Interpretation may be incomplete."
-    ))
-    return "\n".join(lines)
-
-
 class TiffInspector:
     """Build a schema-backed, tree-like summary of any TIFF readable by tifffile.
 
@@ -1084,63 +914,6 @@ class TiffInspector:
             "calibration": calibration,
             "warnings": warnings,
         }
-
-    def summarize_metadata(
-        self,
-        *,
-        question: str | None = None,
-        registry: Registry | None = None,
-        source_name: str | None = None,
-        model_name: str | None = None,
-        allowed_scopes: Collection[str] = DEFAULT_ALLOWED_SCOPES,
-        max_metadata_chars: int = DEFAULT_MAX_METADATA_CHARS,
-        max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
-    ) -> dict[str, Any]:
-        """Explicitly summarize metadata or answer a question using the configured model.
-
-        A supplied ``question`` replaces the broad intelligence summary with a
-        focused answer and adds allowlisted file/layout statistics to the same
-        bounded evidence packet. The ordinary inspection detail is unchanged.
-        Question text is sent to the endpoint and retained in the result.
-
-        Collection ignores display detail/preview limits and never decodes raster
-        pixels. Configuration, credentials, capabilities, and request lifetime
-        belong to Sheetbend. A call makes one inference request; later rendering
-        or serialization reuses the attached result without further inference.
-        Failures raise and leave the deterministic report intact.
-
-        A supplied open TIFF remains caller-owned. For a path-backed inspector,
-        both inspection and metadata collection happen on one open file before
-        inference; external OME companion files are not opened.
-        """
-
-        from omeify.intelligence import _validate_question, collect_metadata, summarize_metadata
-
-        if question is not None:
-            _validate_question(question)
-
-        if self._tiff is not None:
-            self._report = self._build_report(self._tiff)
-            packet = collect_metadata(
-                self._tiff, max_chars=max_metadata_chars, calibration=self._report["calibration"],
-                inspection=self._report if question is not None else None, question=question,
-            )
-        else:
-            with tifffile.TiffFile(self.file_path, _multifile=False) as tiff:
-                # Refresh local diagnostics with the same handle used to gather
-                # evidence, rather than attaching a summary to stale file data.
-                self._report = self._build_report(tiff)
-                packet = collect_metadata(
-                    tiff, max_chars=max_metadata_chars, calibration=self._report["calibration"],
-                    inspection=self._report if question is not None else None, question=question,
-                )
-        summary = summarize_metadata(
-            packet, question=question, registry=registry,
-            source_name=source_name, model_name=model_name,
-            allowed_scopes=allowed_scopes, max_output_tokens=max_output_tokens,
-        )
-        self._report["intelligence"] = summary
-        return summary
 
     def validation_errors(self) -> tuple[str, ...]:
         """Return JSON Schema validation errors for the generated report."""
@@ -1332,11 +1105,6 @@ class TiffInspector:
             warning_node = _TreeNode(f"Warnings ({len(report['warnings'])})")
             warning_node.children.extend(_TreeNode(item) for item in report["warnings"])
             root.children.append(warning_node)
-        if "intelligence" in report:
-            if "answer" in report["intelligence"]:
-                rendered = _render_tree(root) + "\n\n" + _question_block(report["intelligence"])
-                return rendered + "\n\n" + self.render_miti_table() if show_miti else rendered
-            root.children.append(_intelligence_tree(report["intelligence"], self.max_text_length))
         rendered = _render_tree(root)
         return rendered + "\n\n" + self.render_miti_table() if show_miti else rendered
 

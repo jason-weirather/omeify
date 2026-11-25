@@ -49,9 +49,7 @@ omeify crop input.ome.tif -o regions.ome.tif --geojson regions.json \
 ```
 
 `inspect` still prints its inspection tree by default; `--json` and `--output`
-retain their meanings. Visual `--geojson` remains JSON-only on stdout. Inference
-progress describes the operation, without library-brand announcements. Dependency
-configuration and actual source/model provenance remain available.
+retain their meanings.
 
 Terminal rendering escapes control and bidirectional formatting characters while
 preserving ordinary Unicode such as `µm`. This is display safety, not alteration of
@@ -76,7 +74,7 @@ References resolve against packaged resources, never by fetching their `$id` URL
 | `crop_report.schema.json` | Crop export, including nested writer reports: `omeify.crop/6` |
 | `rgb_extraction_report.schema.json` | RGB plane reconstruction with explicit conversion policy: `omeify.extract_rgb/1` |
 | `crop_provenance.schema.json` | Embedded crop geometry/provenance: `omeify.crop_provenance/3` |
-| `tiff_inspection.schema.json` | TIFF inspection: `schema_version="2.0"` |
+| `tiff_inspection.schema.json` | TIFF inspection: `schema_version="3.0"` |
 | `zarr_inspection.schema.json` | Zarr inspection, including discovery metadata snapshots: `omeify.zarr_inspect/2` |
 | `zarr_write_report.schema.json` | Zarr single-image/temporary writer: `omeify.zarr_write/1` |
 | `zarr_collection_report.schema.json` | Zarr collection writer report: `omeify.zarr_collection/1` |
@@ -84,12 +82,7 @@ References resolve against packaged resources, never by fetching their `$id` URL
 | `ome_zarr_collection.schema.json` | Canonical NGFF 0.5 collection-root attributes, not the writer report |
 | `ome_zarr_manifest.schema.json` | Canonical `OME/` ordered series manifest attributes |
 | `ome_geometry.schema.json` | Linked TIFF image-coordinate record: `omeify.geometry/1` |
-| `metadata_intelligence.schema.json` | Summary or focused metadata answer: `schema_version="2.0"` |
 | `calibration.schema.json` | Deterministic calibration comparison: version `1.0` |
-| `visual_answer.schema.json` | Visual answer: `omeify.visual_answer/1`; also defines its model response |
-| `visual_regions.schema.json` | Pixel-coordinate GeoJSON: `omeify.visual_regions/1` inside `omeify` |
-| `region_intelligence.schema.json` | Model's normalized region-selection response, not exported pixel coordinates |
-| `preview.schema.json` | Display overview and canvas-to-image coordinate context |
 | `report_common.schema.json` | Shared definitions used by operation reports |
 | `miti_ome_tiff_header.schema.json` | The generated image-header profile, not dataset-level MITI certification |
 
@@ -131,14 +124,6 @@ can intentionally be smaller than dtype storage width after mantissa trimming.
 Channel-rename mapping keys in JSON-compatible reports are strings, including indices.
 Python's input API still accepts integer index keys with the explicit index mode.
 
-Metadata-intelligence reports now require an explicit `origin` for every record
-and explicit computed-record counts. Only current version 2.0 reports validate:
-summary responses use prompt 2.1, question/answer responses prompt 3.0. These prompt
-identifiers describe active protocols and are independent of report/package versions.
-Retired schema/prompt combinations are not silently upgraded or reinterpreted.
-TIFF inspection schema version 2.0 reflects that nested contract change, not a restriction to
-writer-supported TIFF layouts. Ordinary inspection remains useful on unsupported inputs.
-
 The 0.21 cleanup introduced crop report version 3, version 4 added Zarr
 collection support, version 5 added ordered source-to-output `channel_mapping`,
 and **current output is version 6** for polygon geometry masking, fill policy and
@@ -174,6 +159,15 @@ UTF-8. A declared `omeify.crop_provenance/3` object must also satisfy its schema
 including the ordered logical channel selection and rename mapping.
 Other caller-supplied provenance objects are intentionally not given invented
 biological semantics; they are copied deliberately and need sharing review.
+
+## TIFF inspection report version 3
+
+TIFF inspection reports use `schema_version="3.0"`. The optional model response
+member and its schema reference have been removed. File and series structure,
+OME metadata, deterministic calibration results, and warnings retain their
+existing meanings. The current schema validates version 3 reports; older reports
+are not silently rewritten. Inspection remains useful for TIFF layouts outside
+the writer contract. See the [API removal note](reference.md#removed-optional-interpretation-integration).
 
 ## Inspection report version 2 for Zarr
 

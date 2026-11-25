@@ -32,19 +32,6 @@ From a repository checkout:
 python -m pip install .
 ```
 
-For optional metadata intelligence, use Python 3.13+ on Linux or macOS and install:
-
-```bash
-python -m pip install -e '.[intelligence]'
-```
-
-The `intelligence` extra adds `sheetbend[llm]>=0.5.0,<0.6`; it does not change the
-Python 3.11+ baseline or dependencies of an ordinary installation. Requesting the
-extra on an older Python is an installation error, not an empty-extra fallback.
-When installing from a package index, the corresponding form is
-`python -m pip install 'omeify[intelligence]'`. Sheetbend must be available from
-your configured package index or already installed from its repository.
-
 For development:
 
 ```bash
@@ -58,6 +45,17 @@ The package is licensed under Apache-2.0. The authoritative package version is t
 expected neighboring file after confirming `[project].name == "omeify"`. A wheel
 uses installed distribution metadata when that source file is absent; `0+unknown`
 means neither authoritative source was available.
+
+## Removed optional interpretation integration
+
+This checkout removes the `intelligence` installation extra, Sheetbend integration,
+`inspect -i` / `-q`, `--intelligence-*`, `--visual`, and inspection's `--geojson`
+and preview/ROI options. `TiffInspector.summarize_metadata()` and the
+`omeify.intelligence`, `omeify.visual_intelligence`, and model-preview helper
+modules are removed, together with their response schemas. There are no forwarding
+aliases. Ordinary `inspect`, its JSON reports, and `crop --geojson` remain available.
+TIFF inspection reports now use `schema_version="3.0"` without an `intelligence`
+member; Zarr inspection remains `omeify.zarr_inspect/2`. See [report contracts](reports.md).
 
 ## OME-Zarr (0.22)
 
@@ -713,7 +711,7 @@ Crop now writes **one OME-TIFF at the exact `--output` / `-o` path** by default,
 with one named series per ROI in GeoJSON input order. Use `--shatter by_index` for
 one file per ROI or `--shatter by_name` to group equal names into separate files.
 `--naming` was removed in 0.20; Python uses `crop(..., output_path=..., shatter=...)`.
-See [cropping and visual region questions](regions.md) for filename rules, indexed
+See [cropping and regions](regions.md) for filename rules, indexed
 series labels, coordinates, clipping, streaming, provenance, and migration examples.
 
 Channel selection and renaming are available for both TIFF and Zarr outputs:
@@ -849,7 +847,7 @@ It reports absent optional fields explicitly and shows at most 32 individual
 per-plane `DeltaT` values before indicating how many more exist. The normal
 `--detail 3` dump can show all original Plane elements. This mode performs no
 raster reads, does not expand the JSON report schema, and requires OME-TIFF
-text inspection: it rejects Zarr, `--json`, `--visual` and `--geojson`.
+text inspection: it rejects Zarr and `--json`.
 A foreign OME header may contain additional acquisition metadata; the table
 shows the selected allowlist, not a claim that everything was preserved by
 conversion. Inspecting an unconverted source is not itself minimization.
@@ -887,7 +885,7 @@ reports the bundled MITI-header assessment and additional OME metadata outside o
 
 #### Deterministic calibration agreement
 
-Every inspection, including detail 0 and runs without intelligence, compares **full-resolution
+Every inspection, including detail 0, compares **full-resolution
 X/Y** calibration where a local OME Image can be mapped unambiguously to the series' physical
 IFDs. The result is stored in `report["calibration"]`, defined by the packaged
 `omeify/schemas/calibration.schema.json` contract (version 1.0), and rendered under each series.
@@ -942,221 +940,6 @@ XML comments and processing instructions are retained as diagnostic nodes withou
 for OME model elements. Ordinary text rendering escapes terminal/control and bidirectional
 formatting characters while preserving scientific Unicode such as µm. JSON retains the original
 source strings; display escaping is not deidentification.
-
-#### Optional metadata intelligence
-
-Install and configure the optional dependency as described under
-[Installation](#installation); it is separate from ordinary image I/O.
-
-```bash
-omeify inspect image.tif -i
-omeify inspect image.tif --intelligence --json --output inspection.json
-```
-
-`-i` / `--intelligence` adds one consolidated, advisory metadata summary at the end
-of the tree, or an `intelligence` member in JSON. It does not replace the ordinary
-TIFF/OME diagnostics or their deterministic validation results. Installing the
-extra alone never enables inference. `convert` and `mutate` do not accept this
-flag or use model output to alter images.
-
-The summary looks for dates, identifiers, embedded paths and filenames, acquisition
-and scanner details, channel/marker labels, physical calibration and units, and
-software/processing provenance. The model selects useful metadata records and
-interprets them; Python copies each selected record's exact value and quotation
-into the report. The model does not have to reproduce paths, dates, XML-decoded
-text, or Unicode correctly to preserve that evidence. Internal OME object IDs are
-distinguished from specimen or person identifiers in the requested interpretation. Dates are not normalized into
-an invented timezone or an assumed acquisition date.
-
-Omeify uses the existing Sheetbend configuration, not a second endpoint/key store:
-`${XDG_CONFIG_HOME:-$HOME/.config}/sheetbend/config.toml`, with Sheetbend's
-`SHEETBEND_CONFIG` override. The default ordered scopes are **institutional, then
-local**. Sheetbend selects the source and its configured default model; the
-connection requires declared `json_schema` and `system_prompt` capabilities and
-uses `application="omeify", tool="inspect"` for `sheetbend top`. Its configured
-reasoning default is honored. There are no automatic probes, retries, source/model
-fallbacks, or config changes.
-
-Narrow to local processing, or resolve an ambiguous registry explicitly:
-
-```bash
-omeify inspect image.tif -i --intelligence-scope local
-omeify inspect image.tif -i --intelligence-source laboratory
-```
-
-Repeat `--intelligence-scope` to supply an ordered preference; supplied values
-replace the default pair. An explicit source name must still satisfy the scopes.
-The `external` scope is available only by explicitly including it. Scope labels
-are configuration declarations, not proof of institutional approval or privacy.
-All `--intelligence-*` options require `-i`.
-
-**Evidence collection is independent of `--detail` and `--max-text-length`.** It
-walks physical TIFF directories, including SubIFDs and IFDs behind lightweight
-frames, without decoding raster pixels. XML attributes/text and JSON metadata are
-flattened into records; XML comments are treated as data too. Duplicate field/value
-pairs share a record with occurrence counts and up to eight source locations.
-Sources are cited by TIFF directory and metadata field. OME Image indices in XML
-paths are not assumed to equal TIFF series indices, and file-wide OME metadata is
-not incorrectly attributed only to the first stored plane.
-
-The inspector also adds bounded, explicitly `origin="computed"` evidence records from its
-**same deterministic calibration report**. These records contain numeric results, mapping and
-coverage information, not file paths or arbitrary diagnostic exception text. They are labeled
-as computed evidence in the text tree, rather than presented as strings embedded in the TIFF.
-The system prompt explains reciprocal TIFF densities, centimeter/inch conversions, OME lengths,
-unit defaults, and the difference between a true mismatch and insufficient information. The
-model's prose remains advisory and does not replace or alter the deterministic verdict.
-
-The model receives these source and computed records, not the file's current path/name, filesystem
-timestamps, general inspection warnings, pixels, or attachments. Paths already
-embedded in metadata are intentionally included. It gets no callable tools or
-permission to open embedded paths/URLs. XML DTDs and known binary/pixel blocks are
-omitted; external XML entities are never expanded. No prompt or response log is
-written by omeify.
-
-The default **32,000-character serialized-record budget** includes record locations
-and JSON escaping, including computed calibration evidence, but excludes the small coverage
-object, instructions, response schema, and output. Computed records receive at most one quarter
-of that budget, prioritizing mismatch results before partial/non-comparable/consistent results.
-`computed_records_available` and `computed_records_included` make omissions visible; the complete
-deterministic results remain in the local inspection report. It is not a token/context-window guarantee. To change it:
-
-```bash
-omeify inspect image.tif -i --intelligence-max-chars 64000
-```
-
-The generated-response allowance defaults to **8,192 tokens** and is passed to the selected
-configured model. It is independent of the metadata character budget and can be raised
-per request when the endpoint has sufficient context capacity:
-
-```bash
-omeify inspect image.tif -i --intelligence-max-output-tokens 16384
-```
-
-Increasing either limit cannot exceed the selected endpoint's total context window. A larger
-output allowance can help avoid truncating schema-constrained JSON, while a larger metadata
-packet consumes more of that same context.
-
-Collection prioritizes likely identifiers, dates, paths and scientific fields,
-with round-robin selection across directory/OME Image groups. This is a bounded
-summary, not an exhaustive metadata scanner: long values are split into
-contiguous 2,048-character excerpts with 128-character overlap, with their character
-ranges recorded in the source locations. Excerpt records are flagged as truncated
-even when all excerpts fit the packet. Collection stops at 4,096 directories, 20,000
-unique records or an 8 MiB tag-value scan budget, and skips individual tags larger
-than 1 MiB. Binary/large numeric arrays and encoded XML payloads are omitted.
-Coverage reports record selection, truncation, unreadable/oversized tags and scan
-limits. These limits bound this collector, not memory already used by tifffile
-when opening/parsing a file. A larger endpoint context can justify increasing the
-record budget, but does not remove the independent scan limits.
-
-The authoritative contracts are packaged JSON Schemas:
-
-```text
-omeify/schemas/tiff_inspection.schema.json          inspection schema 2.0
-omeify/schemas/metadata_intelligence.schema.json    current summary/question schema 2.0
-```
-
-The packaged schema defines both the final `summary` and the model's smaller
-`model_response` selection contract. **The active summary protocol selects records
-instead of asking the model to transcribe values and quotations.** Each finding
-contains `record_id`, `category`, `label`, and `interpretation`; the overview and
-cautions contain `text` and `record_ids`. Every reference in the model-facing
-schema is restricted to an enum of the IDs actually supplied in this request.
-IDs are matched literally, not by list position or a guessed nearby record.
-
-For grammar-based OpenAI-compatible servers, the model-facing schema is fully
-inlined and keeps structural constraints (object shape, required fields, enums,
-and `additionalProperties`) while omitting regex, length, and array-count bounds.
-The complete selection schema is validated locally before materialization. Omeify
-then checks each selected ID against the packet, copies its entire value into
-the final evidence quotation, and uses that same value for the corresponding
-finding. The materialized summary and complete report are validated against the
-full packaged report schema. Source identity, allowed scopes, coverage and the
-evidence catalog also come from omeify, not from the model.
-
-This removes exact-copy errors without fuzzy matching, Unicode normalization,
-path rewriting, accepting fabricated quotations, or silently discarding findings.
-Repeated IDs within a statement are deduplicated without changing their order.
-A composite/plain-text metadata record remains a complete record or collected
-excerpt rather than a model-selected substring; the interpretation can point out
-its interesting content. XML entity spellings are decoded by the collector, and
-that extracted text is preserved exactly. JSON contains the complete supplied
-value; `--max-text-length` still bounds its pretty-print preview.
-
-Broad summaries use intelligence schema **2.0**, with `prompt_version` **2.1**
-identifying record selection plus calibration guidance. Each record has an explicit
-`origin`; computed-record coverage counts are explicit even when zero. Retired
-report/prompt combinations no longer validate, and absent origins are not guessed.
-A failed request, invalid JSON, unknown reference, or violated local constraint
-is an error, not an empty “all clear” summary. Diagnostics identify the response
-field/index without echoing source values or model prose. The CLI exits nonzero
-and leaves an existing output report untouched. No retry, repair request, or
-source/model fallback is added. Run without `-i` for ordinary inspection.
-
-Exact source values and valid record references do **not** establish that the
-model chose the relevant record, interpreted it correctly, or found everything.
-Prose, classifications, and cautions remain advisory.
-
-> **Not deidentification or scientific validation.** A summary can miss information
-> or misinterpret genuine evidence. “Not reported” applies only to the supplied
-> metadata and the model's response. Reports themselves may expose identifying
-> data; no burned-in labels, raster content or tissue quality were examined.
-
-#### Ask a focused image question
-
-The following describes metadata-only questions. Add `--geojson` to explicitly
-select [visual region localization](regions.md#ask-for-visual-geojson), which
-sends a bounded image overview and returns full-resolution pixel GeoJSON instead.
-
-```bash
-omeify inspect image.ome.tif -i --question "Can you give me a channel list?"
-omeify inspect image.ome.tif -i -q "What pixel size and dtype does this image use?"
-omeify inspect image.ome.tif -i -q "Do the TIFF and OME calibrations agree?" --json
-```
-
-`--question TEXT` / `-q TEXT` requires `-i` / `--intelligence`. Without `-i`, it is a usage
-error, not an implicit opt-in to inference. Empty/whitespace-only questions and questions over
-4,096 characters are rejected before collection or source selection. The image path is still
-required. The question is sent to the configured endpoint and retained in the report, so do not
-put information in it that the selected source is not authorized to receive.
-
-Question mode makes **one** Sheetbend request instead of the broad summary request. The normal
-inspection tree, including the selected `--detail`, is followed by a focused **Question / Answer**
-block; the extended metadata-intelligence overview/findings/categories are not generated or
-printed. Ordinary `-i` without a question is unchanged. Answers use plain text and application-
-formatted lists, wrap to terminal width (up to 100 columns, 88-column fallback), and escape
-terminal controls. `--max-text-length` does not truncate the answer or its selected values.
-Progress goes to stderr; the report goes to stdout or `--output`. `--json` remains one JSON
-object, with exact unwrapped question, answer, selected values, evidence, and coverage.
-
-The initial question interface knows only **metadata and file/layout statistics**: channel
-labels, dimensions, dtype, compression tags, calibration and its deterministic checks, file
-size, series/IFD/level counts, and estimated base-array bytes from shape and dtype. It does not
-scan raster pixels, measure intensities or histograms, count cells, or assess tissue/staining
-quality. Statistics already embedded in metadata are declarations, not measurements verified
-by this command. Missing information should produce a qualified or unavailable answer.
-
-For requested lists and exact values, the model selects evidence records and omeify copies
-their values locally. This preserves channel names and Unicode without trusting model
-transcription. The model still chooses records, labels them, and writes the interpretation;
-valid references do not prove that its choices or explanation are correct. A brief evidence-ID
-line is printed with the answer; full locations and exact quotations are retained in JSON.
-
-Question mode uses the same source, scopes, capability checks, character/token settings, error
-handling, and no-retry/no-fallback policy as ordinary intelligence. Within each source group,
-records matching words in the question are prioritized. File/layout statistics are generated
-from an allowlist of existing inspection fields, independent of display detail; current file
-paths/names and general diagnostic messages are not added to the packet. These computed records
-share the existing quarter-budget allowance with calibration evidence. Up to 4,096 series
-statistics are considered; scan and budget omissions remain visible in coverage. The question
-has its own 4,096-character limit and is outside the serialized-record character budget, but
-still consumes endpoint context. No images, tools, shell commands, or new dependencies are added.
-
-Questions use intelligence schema **2.0**, prompt **3.0**, and the mutually exclusive
-`question` / `answer` alternative to `summary`. Broad summaries use the same report
-schema with prompt **2.1**. The enclosing inspection schema is **2.0**. See
-[report migration](reports.md#migration-from-020) for the current-only policy.
 
 ### `omeify version`
 
@@ -1255,108 +1038,20 @@ actual float32 samples already have the stated precision. This does **not**
 quantize pixels. `concat` copies the selected input OME `SignificantBits` value
 without automatically applying a new mantissa transform.
 
-### Metadata intelligence
-
-Inference is an explicit library operation, never a side effect of constructing,
-printing or serializing an ordinary inspector:
+### Inspection
 
 ```python
 from omeify import TiffInspector
 
-inspector = TiffInspector("image.ome.tif")
-result = inspector.summarize_metadata()  # One request, institutional then local.
-print(result["summary"]["findings"])
-print(inspector.render_text())          # Reuses the attached result; no new request.
-inspection_json = inspector.to_json()   # Includes evidence records and coverage.
+inspector = TiffInspector("image.ome.tif", detail=2)
+print(inspector.render_text())
+inspection_json = inspector.to_json()
 assert inspector.validation_errors() == ()
 ```
 
-Use the same method for one focused question:
-
-```python
-result = inspector.summarize_metadata(question="List the channels in metadata order.")
-print(result["answer"]["status"])  # answered, partial, or unavailable
-print(inspector.render_text())    # Ordinary inspection plus Question / Answer block
-```
-
-Each call refreshes the metadata and replaces the previous intelligence result; rendering
-never makes a second request. With a question, the low-level inference payload separates
-`question` from the untrusted `metadata` packet instead of interpolating it into the system prompt.
-
-An application can supply its own registry while retaining the same restrictions:
-
-```python
-from sheetbend import Registry
-
-result = inspector.summarize_metadata(
-    registry=Registry.from_file(),
-    source_name="laboratory",
-    allowed_scopes=["institutional", "local"],
-    max_metadata_chars=32000,
-    max_output_tokens=8192,
-)
-```
-
-`model_name=` optionally selects another configured model on the selected source.
-The output-token setting defaults to 8,192 and is passed through LLM; actual token
-accounting, context limits and reasoning behavior depend on the configured model.
-No temperature, seed or model-specific reasoning policy is imposed by omeify.
-Calling `summarize_metadata()` again deliberately makes a new request. Path-backed
-inspectors refresh local diagnostics and metadata together before summarization;
-`from_tiff()` reuses the caller-owned handle without closing it. Inspector-owned
-opens disable external OME companion-file loading.
-
-To inspect exactly which metadata records would be supplied, without inference or
-optional dependencies:
-
-```python
-import tifffile
-from omeify.intelligence import collect_metadata
-
-with tifffile.TiffFile("image.ome.tif", _multifile=False) as tiff:
-    packet = collect_metadata(tiff, max_chars=32000)
-
-print(packet["coverage"])
-# Inspect packet["records"] locally before any transmission.
-```
-
-The standalone collector does not enumerate series to create calibration context, which could
-open companion files in a caller-owned tifffile handle. To reproduce the inspector's packet
-locally on one handle:
-
-```python
-with tifffile.TiffFile("image.ome.tif", _multifile=False) as tiff:
-    inspector = TiffInspector.from_tiff(tiff, file_path="image.ome.tif")
-    packet = collect_metadata(tiff, calibration=inspector.report["calibration"])
-```
-
-For question-mode evidence without making an inference request:
-
-```python
-with tifffile.TiffFile("image.ome.tif", _multifile=False) as tiff:
-    inspector = TiffInspector.from_tiff(tiff, file_path="image.ome.tif")
-    packet = collect_metadata(
-        tiff, calibration=inspector.report["calibration"], inspection=inspector.report,
-        question="List the channels.",
-    )
-```
-
-`omeify.intelligence.summarize_metadata(packet, question="List the channels.")` answers that
-question using the supplied packet. `metadata_question_schema(record_ids=...)` exposes its
-model-facing answer contract, with the same bound references and compact grammar projection
-as the summary schema.
-
-`omeify.intelligence.summarize_metadata(packet)` is the explicit inference step;
-it returns the same schema-defined result that the inspector attaches.
-`metadata_summary_schema(record_ids=[record["id"] for record in packet["records"]])`
-exposes the exact model-facing schema for that packet; calling it without IDs
-returns the unbound selection schema for offline inspection. This is the selection
-protocol, not the materialized report summary. Caller-constructed packets must
-use records of at most 2,048 characters, as `collect_metadata()` already does;
-oversized records are rejected before inference rather than clipped silently.
-Base tests use a model double; optional tests exercise real
-Sheetbend selection/capability checks and the actual LLM/SDK adapter against a
-synthetic loopback server. These tests do not measure a model's scientific accuracy.
+The report describes stored structure, metadata, and deterministic calibration
+checks without reading raster pixels. `ZarrInspector` exposes the same report,
+rendering, and validation methods for OME-Zarr metadata.
 
 ### Pixel size
 

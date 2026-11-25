@@ -74,10 +74,6 @@ s3 = ["s3fs>=2024.6,<2027"]
 # Independent format models are tests, not a runtime model/validation framework.
 # This extra currently requires Python 3.12+ through the upstream models package.
 interop = ["ome-zarr-models>=1.8.1,<2"]
-# Sheetbend 0.5 owns source selection; its llm extra owns inference dependencies.
-# No Python marker: requesting intelligence on Python <3.13 must fail, not install
-# an apparently successful but empty extra. Base omeify requires Python >=3.11.
-intelligence = ["sheetbend[llm]>=0.5.0,<0.6"]
 dev = [
   "build>=1.2",
   "pytest>=8,<10",

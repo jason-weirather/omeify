@@ -292,8 +292,7 @@ background pixels or erase errors in a later demanded read.
 
 The initial predictor is deterministic and caller-directed. Adaptive learning,
 network-byte quotas, process-wide memory admission, persistent caches and
-throughput/latency guarantees are **not** implemented. There are no AI calls,
-additional model permissions, or pixel transmissions to a model.
+throughput/latency guarantees are **not** implemented.
 
 ## Whole-stack writers and XYZ construction
 

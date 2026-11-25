@@ -40,7 +40,7 @@ def test_complete_image_io_dependencies_are_unconditional(project):
         assert len(selected) == 1, name
         assert selected[0].marker is None, name
     assert "http" in next(r for r in requirements if r.name == "fsspec").extras
-    assert not any(r.name in {"tomli", "ome-zarr-models", "sheetbend"} for r in requirements)
+    assert not any(r.name in {"tomli", "ome-zarr-models"} for r in requirements)
     assert "zarr" not in project["project"].get("optional-dependencies", {})
 
 

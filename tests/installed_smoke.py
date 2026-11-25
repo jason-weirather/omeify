@@ -1,7 +1,7 @@
 """Run with python -I from a fresh wheel environment outside the source checkout.
 
 Unlike unit fixtures, this requires real codecs and the real OME XSD. It does not
-use a scanner image, call a model, or certify any downstream scientific pipeline.
+use a scanner image or certify any downstream scientific pipeline.
 """
 from __future__ import annotations
 

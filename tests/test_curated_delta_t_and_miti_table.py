@@ -146,10 +146,9 @@ def test_inspect_show_miti_is_appended_without_changing_default(tmp_path):
     assert "MITI header profile:" in normal.output
     assert "Curated OME header fields" in expanded.output
     assert "12 recorded plane(s)" in expanded.output
-    for args in (["--show-miti", "--json"], ["--show-miti", "--geojson"]):
-        result = cli.invoke(main, ["inspect", str(path), *args])
-        assert result.exit_code == 2
-        assert "--show-miti" in result.output
+    result = cli.invoke(main, ["inspect", str(path), "--show-miti", "--json"])
+    assert result.exit_code == 2
+    assert "--show-miti" in result.output
 
 
 def test_real_tiff_conversion_and_mutation_drop_extra_measurements(tmp_path):

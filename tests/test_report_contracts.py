@@ -17,7 +17,6 @@ from omeify import (
 )
 from omeify import _version
 from omeify.io.source_reader import INPUT_TYPES
-from omeify.preview import build_preview
 from omeify.regions import rectangle_feature
 from omeify.reports import _registry, complete_report, load_schema, validate_report
 from omeify.utils.ome_schema_validator import OMESchemaValidator
@@ -122,7 +121,7 @@ def test_reserved_crop_provenance_namespace_requires_current_schema():
         canonical_provenance({"schema": "omeify.crop_provenance/999", "patient": "private"})
 
 
-def test_inspection_and_preview_emit_current_json_without_writer_dependencies(tmp_path):
+def test_inspection_emits_current_json_without_writer_dependencies(tmp_path):
     data = np.arange(48 * 64, dtype=np.uint16).reshape(48, 64)
     source = tmp_path / "source.ome.tif"
     tifffile.imwrite(source, data, ome=True, photometric="minisblack", metadata={
@@ -131,13 +130,8 @@ def test_inspection_and_preview_emit_current_json_without_writer_dependencies(tm
     })
     report = TiffInspector(source, detail=3).report
     validate_report(report, "tiff_inspection.schema.json")
-    assert report["schema_version"] == "2.0"
+    assert report["schema_version"] == "3.0"
     json.dumps(report, allow_nan=False)
-    with OMETiffReader(source) as image:
-        pixels, context = build_preview(image, max_size=128)
-        assert pixels.dtype == np.uint8
-        validate_report(context, "preview.schema.json")
-        json.dumps(context, allow_nan=False)
 
 
 @pytest.mark.parametrize("name", ["elsewhere", "OMEIFY", ""])

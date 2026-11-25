@@ -20,11 +20,6 @@ from omeify.dtype_mutation import (
     TARGET_DTYPES,
 )
 from omeify.inspection import TiffInspector
-from omeify.intelligence import (
-    DEFAULT_ALLOWED_SCOPES,
-    DEFAULT_MAX_METADATA_CHARS,
-    DEFAULT_MAX_OUTPUT_TOKENS,
-)
 from omeify.io._writer.configuration import DEFAULT_JPEG_QUALITY, DEFAULT_JPEG_SUBSAMPLING
 from omeify.io.pixel_size import PixelSize
 from omeify.io.source_reader import INPUT_TYPES, PLANAR_INPUT_TYPES
@@ -169,60 +164,6 @@ def _write_or_echo(rendered: str, output: Path | None, *, input_path: Path) -> N
             atomic_write_text(output, rendered, protected=(input_path,))
         except (OSError, ValueError) as exc:
             raise click.ClickException(escape_terminal(str(exc))) from exc
-
-
-def _render_visual_answer(report: dict[str, Any]) -> str:
-    answer = report["answer"]
-    lines = ["Visual question (advisory)", "-" * 26, f"Question: {escape_terminal(report['question'])}"]
-    status = answer["status"]
-    if status != "answered":
-        lines.append(f"Status: {status}")
-    lines.append("")
-    lines.extend(escape_terminal(item["text"], multiline=True) for item in answer["paragraphs"])
-    if answer["cautions"]:
-        lines.append("")
-        lines.append("Cautions:")
-        lines.extend(f"- {escape_terminal(item['text'])}" for item in answer["cautions"])
-    return "\n".join(lines).rstrip()
-
-
-def _visual_read_exception(
-    exc: Exception, *, input_path: str | Path, input_type: str, type_was_defaulted: bool,
-) -> click.ClickException:
-    """Suggest an explicit vendor reader for a missing OME header, never select one.
-
-    The filename extension is only a conditional user-facing hint, not evidence
-    used to dispatch or interpret pixels. Other read/vision errors pass through.
-    """
-    message = str(exc)
-    if (
-        type_was_defaulted
-        and input_type == "ome_tiff"
-        and isinstance(exc, ValueError)
-        and message.startswith("TIFF does not contain recognized OME metadata:")
-    ):
-        suffix = Path(input_path).suffix.lower()
-        if suffix == ".svs":
-            suggestion = "If this is an Aperio SVS image, use --type svs."
-        elif suffix == ".scn":
-            suggestion = "If this is a Leica brightfield SCN image, use --type scn_he."
-        elif suffix == ".qptiff":
-            suggestion = (
-                "For Akoya QPTIFF, choose the applicable profile explicitly: "
-                "--type qptiff_he, qptiff_mif, or qptiff_fusion."
-            )
-        else:
-            suggestion = (
-                "Choose the appropriate --type explicitly (for example, "
-                "--type svs or --type scn_he); see omeify inspect --help."
-            )
-        message = (
-            "The default --type ome_tiff requires recognized OME metadata, "
-            "but none was recognized in this TIFF. Supported vendor images can be used for visual "
-            f"questions without OME metadata. {suggestion} "
-            "The image was not sent to the model."
-        )
-    return click.ClickException(escape_terminal(message))
 
 
 def _pixel_size_override(
@@ -1194,81 +1135,25 @@ def extract_rgb_command(
     type=click.Path(dir_okay=False, path_type=Path),
     help="Write the report to a file instead of stdout.",
 )
-@click.option(
-    "-i", "--intelligence", is_flag=True,
-    help="Summarize metadata or answer --question using the configured model; requires omeify[intelligence].",
-)
-@click.option(
-    "-q", "--question", type=str, default=None, metavar="TEXT",
-    help="Answer a metadata question, answer a visual question with --visual, or locate regions with --geojson; requires -i.",
-)
-@click.option(
-    "--intelligence-source", type=str, default=None,
-    help="Select a configured source explicitly, within the allowed scopes; requires -i.",
-)
-@click.option(
-    "--intelligence-scope", "intelligence_scopes", multiple=True,
-    type=click.Choice(["institutional", "local", "external"]),
-    default=DEFAULT_ALLOWED_SCOPES, show_default=True,
-    help="Ordered scope preference; repeat to allow multiple scopes. Requires -i.",
-)
-@click.option(
-    "--intelligence-max-chars", type=click.IntRange(min=4096),
-    default=DEFAULT_MAX_METADATA_CHARS, show_default=True,
-    help="Serialized metadata-record character budget, not tokens; requires -i.",
-)
-@click.option(
-    "--intelligence-max-output-tokens", type=click.IntRange(min=1),
-    default=DEFAULT_MAX_OUTPUT_TOKENS, show_default=True,
-    help="Maximum generated tokens requested from the selected model; requires -i.",
-)
-@click.option("--visual", is_flag=True,
-              help="Answer a visual question only; sends a bounded image preview. Requires -i -q.")
-@click.option("--geojson", is_flag=True,
-              help="Return visual ROI GeoJSON only; sends a bounded image preview. Requires -i -q.")
 @click.option("--type", "input_type", type=click.Choice(INPUT_TYPES), default="ome_tiff",
-              help=("Input profile for visual reads or explicit OME-Zarr inspection; "
-                    "default ome_tiff. Vendor profiles must be selected explicitly."))
+              help=("Input profile; ome_zarr selects NGFF inspection. "
+                    "All TIFF profiles use the same structural inspector."))
 @click.option("--series", type=click.IntRange(min=0), default=0,
-              help="Selected series for image reads and OME-Zarr inspection; default 0.")
-@click.option("--preview-size", type=click.IntRange(min=128, max=2048), default=1536,
-              help="Maximum preview edge in pixels for --visual / --geojson; default 1536.")
-@click.option("--preview-channel", type=click.IntRange(min=0), default=None,
-              help="Scalar channel index for --visual / --geojson. Default: unique DAPI, otherwise channel 0.")
-@click.option("--channel", "preview_channels", nargs=2, metavar="NAME|INDEX COLOR", multiple=True,
-              help=("Repeat to build a false-color scalar preview composite for --visual / --geojson. "
-                    "COLOR accepts names, #RRGGBB, or R,G,B."))
-@click.option("--preview-range", type=float, nargs=2, metavar="LOW HIGH", default=None,
-              help="Display-only scalar intensity range for one-channel --visual / --geojson previews.")
-@click.option("--preview-quantile", type=click.FloatRange(min=0, max=1, min_open=True),
-              default=0.999, show_default=True,
-              help="Auto-display upper quantile for scalar/composite --visual / --geojson previews.")
-@click.option("--roi-size", type=click.IntRange(min=1), nargs=2, metavar="WIDTH HEIGHT", default=None,
-              help="Enforce exact full-resolution ROI dimensions for --geojson.")
+              help="Selected OME-Zarr series; default 0. TIFF inspection lists all series.")
 @click.option("-v", "--verbose", count=True, help="Progress on stderr; repeat for diagnostic logs.")
 def inspect_command(
     group: str, z: int | None, t: int | None, image_type: str | None, intrinsic_only: bool,
-    input_path: Path,
+    input_path: str,
     detail: int,
     as_json: bool,
     show_miti: bool,
     max_text_length: int,
     output: Path | None,
-    intelligence: bool,
-    question: str | None,
-    intelligence_source: str | None,
-    intelligence_scopes: tuple[str, ...],
-    intelligence_max_chars: int,
-    intelligence_max_output_tokens: int,
-    visual: bool, geojson: bool, input_type: str, series: int, preview_size: int,
-    preview_channel: int | None, preview_channels: tuple[tuple[str, str], ...],
-    preview_range: tuple[float, float] | None, preview_quantile: float,
-    roi_size: tuple[int, int] | None, verbose: int,
+    input_type: str,
+    series: int,
+    verbose: int,
 ) -> None:
-    """Inspect TIFF/OME-Zarr metadata, answer visual questions, or locate visual regions.
-
-    Ordinary inspection never reads pixels. --visual and --geojson are explicit
-    opt-ins to transmit a bounded image overview to the configured model source.
+    """Inspect TIFF/OME-Zarr structure and metadata without decoding image pixels.
 
     Inspection output is raw diagnostic metadata, not deidentified output. It
     may contain paths, filenames, vendor fields, or other identifying values.
@@ -1277,113 +1162,18 @@ def inspect_command(
     configure_logging(verbose)
     input_path = str(input_path) if is_remote(input_path) else Path(input_path)
     ctx = click.get_current_context()
-    visual_options = (
-        "preview_size", "preview_channel", "preview_channels",
-        "preview_range", "preview_quantile", "roi_size",
-    )
-    if visual and geojson:
-        raise click.UsageError("Choose at most one of --visual or --geojson")
-    visual_mode = visual or geojson
-    if show_miti and (as_json or visual_mode):
-        raise click.UsageError("--show-miti is a text-table option; omit --json/--visual/--geojson")
-    if visual_mode:
-        mode = "--geojson" if geojson else "--visual"
-        if not intelligence or question is None:
-            raise click.UsageError(f"{mode} requires --intelligence / -i and --question / -q")
-        if any(ctx.get_parameter_source(name) != click.core.ParameterSource.DEFAULT
-               for name in ("detail", "max_text_length", "intelligence_max_chars")):
-            raise click.UsageError("Metadata detail/text/budget options do not apply to --visual or --geojson")
-    elif any(ctx.get_parameter_source(name) != click.core.ParameterSource.DEFAULT
-             for name in visual_options):
-        raise click.UsageError("Visual input, preview, and ROI options require --visual or --geojson")
-    if preview_channels and preview_channel is not None:
-        raise click.UsageError("Choose either --preview-channel or one or more --channel options")
-    if preview_channels and preview_range is not None:
-        raise click.UsageError("--preview-range applies only to one-channel previews, not --channel composites")
-    if visual and ctx.get_parameter_source("roi_size") != click.core.ParameterSource.DEFAULT:
-        raise click.UsageError("--roi-size applies only to --geojson")
-    if question is not None:
-        if not intelligence:
-            raise click.UsageError("--question / -q requires --intelligence / -i")
-        from omeify.intelligence import IntelligenceError, _validate_question
-
-        try:
-            _validate_question(question)
-        except IntelligenceError as exc:
-            raise click.UsageError(str(exc)) from exc
-    if not intelligence and any(
-        ctx.get_parameter_source(name) != click.core.ParameterSource.DEFAULT
-        for name in (
-            "intelligence_source", "intelligence_scopes",
-            "intelligence_max_chars", "intelligence_max_output_tokens",
-        )
-    ):
-        raise click.UsageError("--intelligence-* options require --intelligence / -i")
+    if show_miti and as_json:
+        raise click.UsageError("--show-miti is a text-table option; omit --json")
     if output is not None:
         try:
             check_output_path(output, protected=(input_path,))
         except (OSError, ValueError) as exc:
             raise click.UsageError(escape_terminal(str(exc))) from exc
-    if visual:
-        from omeify.io.source_reader import source_reader
-        from omeify.visual_intelligence import answer_visual_question
-
-        click.echo("Preparing bounded preview for visual analysis...", err=True)
-        try:
-            with source_reader(input_path, input_type=input_type, series=series,
-                               channel_name_field=None, group=group, z=z, t=t,
-                               image_type=image_type, intrinsic_only=intrinsic_only) as image:
-                result = answer_visual_question(
-                    image, question, series=series,
-                    preview_size=preview_size, preview_channel=preview_channel,
-                    preview_channels=preview_channels, preview_range=preview_range,
-                    preview_quantile=preview_quantile, source_name=intelligence_source,
-                    allowed_scopes=intelligence_scopes,
-                    max_output_tokens=intelligence_max_output_tokens,
-                )
-        except Exception as exc:
-            raise _visual_read_exception(
-                exc, input_path=input_path, input_type=input_type,
-                type_was_defaulted=(ctx.get_parameter_source("input_type")
-                                    == click.core.ParameterSource.DEFAULT),
-            ) from exc
-        rendered = (json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False)
-                    if as_json else _render_visual_answer(result))
-        _write_or_echo(rendered, output, input_path=input_path)
-        return
-    if geojson:
-        from omeify.io.source_reader import source_reader
-        from omeify.visual_intelligence import locate_regions
-
-        click.echo("Preparing bounded preview for region localization...", err=True)
-        try:
-            with source_reader(input_path, input_type=input_type, series=series,
-                               channel_name_field=None, group=group, z=z, t=t,
-                               image_type=image_type, intrinsic_only=intrinsic_only) as image:
-                result = locate_regions(
-                    image, question, series=series, roi_size=roi_size,
-                    preview_size=preview_size, preview_channel=preview_channel,
-                    preview_channels=preview_channels, preview_range=preview_range,
-                    preview_quantile=preview_quantile, source_name=intelligence_source,
-                    allowed_scopes=intelligence_scopes,
-                    max_output_tokens=intelligence_max_output_tokens,
-                )
-        except Exception as exc:
-            raise _visual_read_exception(
-                exc, input_path=input_path, input_type=input_type,
-                type_was_defaulted=(ctx.get_parameter_source("input_type")
-                                    == click.core.ParameterSource.DEFAULT),
-            ) from exc
-        _write_or_echo(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False),
-                       output, input_path=input_path)
-        return
     try:
         zarr_input = input_type == "ome_zarr" or is_remote(input_path) or Path(input_path).is_dir()
         if zarr_input:
             if show_miti:
                 raise click.UsageError("--show-miti describes the OME-TIFF header, not NGFF JSON")
-            if intelligence:
-                raise click.UsageError("Metadata intelligence is TIFF-only; ordinary Zarr inspection and explicit --visual/--geojson are supported")
             inspector = ZarrInspector(
                 input_path, group=group, series=series, z=z, t=t, image_type=image_type,
                 intrinsic_only=intrinsic_only, detail=detail,
@@ -1393,22 +1183,10 @@ def inspect_command(
             if group or z is not None or t is not None or intrinsic_only or image_type is not None:
                 raise click.UsageError("These image selectors require OME-Zarr inspection")
             if ctx.get_parameter_source("series") != click.core.ParameterSource.DEFAULT:
-                raise click.UsageError("Ordinary TIFF inspection lists all series; omit --series")
+                raise click.UsageError("TIFF inspection lists all series; omit --series")
             inspector = TiffInspector(
                 input_path, detail=detail,
                 max_text_length=None if max_text_length == 0 else max_text_length,
-            )
-        if intelligence:
-            click.echo(
-                "Answering metadata question..." if question is not None
-                else "Summarizing embedded metadata...",
-                err=True,
-            )
-            inspector.summarize_metadata(
-                question=question,
-                source_name=intelligence_source, allowed_scopes=intelligence_scopes,
-                max_metadata_chars=intelligence_max_chars,
-                max_output_tokens=intelligence_max_output_tokens,
             )
         rendered = inspector.to_json() if as_json else inspector.render_text(show_miti=show_miti)
     except Exception as exc:

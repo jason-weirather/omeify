@@ -178,11 +178,6 @@ and `pyramid_method` (`mean` or `nearest`), with no additional fields. Both
 serialization and interpretation check it; reading also rejects duplicate JSON
 keys and records exceeding 4 KiB of UTF-8.
 
-Preview rendering currently uses only pyramid levels whose edge origin matches
-the base. Shifted levels fall back to a suitable aligned level or the base rather
-than silently moving overlays. This can make previews of shifted input pyramids
-slower, but does not change regional pixel reads or export values.
-
 ## Canonical output profile
 
 | Aspect | Required or chosen policy |
@@ -320,11 +315,6 @@ remains explicit in diagnostics. `metadata_nodes` retains the group attributes
 actually consulted during discovery, including collection-root provenance and
 the `OME/` manifest. It does not list arbitrary sidecars or unvisited ancestors.
 [Inspection scope and current schemas](reports.md#inspection-report-version-2-for-zarr).
-
-Ordinary Zarr metadata intelligence (`inspect -i`) is deliberately not added by
-this change: it errors before any model request. Existing explicit visual preview
-and GeoJSON workflows can consume a Zarr Image using `--type ome_zarr`; their
-existing opt-in transmission policy is unchanged.
 
 ## Remote access
 

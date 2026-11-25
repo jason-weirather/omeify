@@ -65,8 +65,7 @@ API documented here. For scientific environments that must remain on Python
 
 For development, install `python -m pip install -e '.[dev]'` and run
 `python -m pytest -q`. [Development checks](docs/development.md) documents the
-supported environments and independent interoperability tests. Ordinary image
-I/O does not require an AI model or optional intelligence dependencies.
+supported environments and independent interoperability tests.
 
 ## Command line
 
@@ -243,19 +242,6 @@ The output report and embedded provenance record source series, the selected
 Z/T plane, the requested Zarr group (where applicable), and the ordered source
 to output channel mapping. RGB is one indivisible logical channel, not three
 separate color planes. See the [cropping guide](docs/regions.md).
-
-With the optional intelligence integration, a vision-capable model can propose
-GeoJSON rectangles from a bounded preview. This explicitly sends image pixels
-to the selected model source and needs human review:
-
-```bash
-omeify inspect slide.ome.tif -i --geojson \
-  -q "Find the right tissue and name it right." > right.geojson
-omeify crop slide.ome.tif -o right.ome.tif --geojson right.geojson
-```
-
-[Cropping guide](docs/regions.md) covers geometry, naming, preview setup,
-and output options.
 
 ### Recover an RGB image from separate color channels
 
@@ -589,16 +575,6 @@ also write regular Z/T stacks; RGB still requires three `uint8` samples.
 Registered scenes and multi-file TIFF are not supported. Omeify does **not** perform segmentation, registration, stain
 normalization, object measurements, or scientific quality assessment.
 
-Optional `inspect -i` can request advisory metadata answers using a configured
-Sheetbend source and the `omeify[intelligence]` extra (Python 3.13+).
-`inspect -i --visual` or `--geojson` explicitly transmits a bounded image
-preview to the selected model source, while ordinary inspection and metadata
-questions do not send pixels. The visual GeoJSON proposal can feed a subsequent
-`crop`; it is not an automatic crop or a tissue-segmentation result. Read the
-[intelligence reference][intelligence] and
-[visual region guide](docs/regions.md#ask-for-visual-geojson) for setup and
-privacy considerations.
-
 For deeper details:
 
 - [Command-line and Python reference][reference]: source profiles, mutations,
@@ -609,8 +585,8 @@ For deeper details:
   API migration.
 - [Reports and metadata retention](docs/reports.md): report schemas, output
   behavior, privacy boundaries, and report migrations.
-- [Cropping and visual regions](docs/regions.md): coordinate conventions,
-  GeoJSON, splitting, and optional visual localization.
+- [Cropping and regions](docs/regions.md): coordinate conventions,
+  GeoJSON, polygon masking, and file splitting.
 - [Development and release checks](docs/development.md): test environments and
   packaged-wheel verification.
 
@@ -632,5 +608,4 @@ Apache License 2.0. See [LICENSE][license].
 [verification]: https://github.com/jason-weirather/omeify/blob/main/docs/reference.md#validation-and-verification
 [io-behavior]: https://github.com/jason-weirather/omeify/blob/main/docs/reference.md#io-scratch-space-and-failure-behavior
 [image-sources]: https://github.com/jason-weirather/omeify/blob/main/docs/image_sources.md
-[intelligence]: https://github.com/jason-weirather/omeify/blob/main/docs/reference.md#optional-metadata-intelligence
 [license]: https://github.com/jason-weirather/omeify/blob/main/LICENSE

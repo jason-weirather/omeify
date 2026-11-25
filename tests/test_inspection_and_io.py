@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -300,7 +302,27 @@ def test_cli_inspect_text_json_and_output_file(tmp_path: Path) -> None:
     )
     assert output_result.exit_code == 0, output_result.output
     assert output_result.output == ""
-    assert json.loads(output.read_text(encoding="utf-8"))["schema_version"] == "2.0"
+    assert json.loads(output.read_text(encoding="utf-8"))["schema_version"] == "3.0"
+
+
+def test_tiff_inspection_does_not_initialize_zarr_transport(tmp_path: Path) -> None:
+    source = tmp_path / "source.ome.tif"
+    _write_ome_tiff(source)
+    script = """
+import sys
+from omeify import TiffInspector
+from omeify.cli import main
+assert not TiffInspector(sys.argv[1]).validation_errors()
+main(['inspect', sys.argv[1], '--json'], standalone_mode=False)
+assert 'zarr' not in sys.modules
+assert 'fsspec' not in sys.modules
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(source)], capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["file"]["is_ome"] is True
+    assert result.stderr == ""
 
 
 def test_ome_tiff_reader_reads_interleaved_rgb_regions(tmp_path: Path) -> None:

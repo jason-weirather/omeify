@@ -12,7 +12,7 @@ from unittest.mock import Mock
 import pytest
 from click.testing import CliRunner
 
-from omeify.cli import _render_visual_answer, main
+from omeify.cli import main
 from omeify.path_safety import atomic_write_text, check_output_path
 from omeify.regions import rectangle_feature
 from omeify.terminal import escape_terminal
@@ -291,12 +291,9 @@ def test_cli_logging_restores_embedding_application_state(tmp_path, monkeypatch)
 
 def test_terminal_controls_are_visible_without_destroying_unicode():
     unsafe = "µm\x1b[2J\r\b\u202evalue"
-    report = {"question": unsafe, "answer": {"status": "answered",
-              "paragraphs": [{"text": unsafe + "\nnext"}], "cautions": [{"text": unsafe}]}}
-    rendered = _render_visual_answer(report)
+    rendered = escape_terminal(unsafe + "\nnext", multiline=True)
     assert "µm" in rendered and "\\x1b" in rendered and "\nnext" in rendered
     assert not any(char in rendered for char in ("\x1b", "\r", "\b", "\u202e"))
-    assert report["question"] == unsafe
     assert escape_terminal("a\nb") == "a\\nb"
 
 

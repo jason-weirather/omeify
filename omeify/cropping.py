@@ -106,7 +106,7 @@ def crop(
 
     ``output_path`` is the exact destination, with one series per ROI in input
     order, even for a single ROI. Series names have a padded one-based index plus
-    the supplied name (or ROI). Model-supplied names never choose paths by default.
+    the supplied name (or ROI). Supplied names never choose paths by default.
     ``shatter='by_index'`` writes one file per ROI; ``shatter='by_name'`` groups
     equal names into files, with unnamed ROIs falling back to their input indices.
     Shattered filenames insert the name/index before the selected format's suffix.

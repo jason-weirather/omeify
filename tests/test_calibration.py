@@ -1,12 +1,9 @@
-"""Real TIFF metadata tests. Inference tests use controlled responses, not a live model."""
+"""Real TIFF calibration inspection and writer verification tests."""
 
 from __future__ import annotations
 
 import json
 import struct
-from contextlib import contextmanager
-from copy import deepcopy
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -16,7 +13,6 @@ from lxml import etree
 
 from omeify import OMETiffReader, OMETiffWriter, PixelSize, TiffInspector
 from omeify import _calibration as calibration
-from omeify import intelligence as ai
 from omeify.cli import main
 from omeify.io._writer import WriterEngine, prepare_image
 from plane_fixture import ArrayPlanes
@@ -282,78 +278,14 @@ def test_metadata_check_does_not_decode_pixels(tmp_path, monkeypatch):
     assert check(path)["status"] == "consistent"
 
 
-def test_cli_no_intelligence_dependency_needed(tmp_path):
+def test_cli_reports_calibration_in_text_and_json(tmp_path):
     path = tmp_path / "cli.ome.tif"
     write_ome(path)
     result = CliRunner().invoke(main, ["inspect", str(path)])
     assert result.exit_code == 0, result.output
     assert "CONSISTENT" in result.output
-    assert "Summarizing" not in result.output
     result = CliRunner().invoke(main, ["inspect", str(path), "--json"])
     assert json.loads(result.output)["calibration"]["series"][0]["status"] == "consistent"
-
-
-def test_inference_gets_the_same_computed_verdict_and_context(tmp_path):
-    path = tmp_path / "CURRENT_PRIVATE_NAME.ome.tif"
-    write_ome(path)
-    calls = []
-    def prompt(text, **options):
-        packet = json.loads(text)
-        calls.append((packet, options))
-        computed = next(r for r in packet["records"] if r.get("origin") == "computed")
-        response = {"overview": {"text": "The computed base-plane calibrations agree.",
-                                 "record_ids": [computed["id"]]},
-                    "findings": [{"record_id": computed["id"], "category": "calibration",
-                                  "label": "Computed calibration",
-                                  "interpretation": "Equivalent scales."}],
-                    "cautions": []}
-        return SimpleNamespace(text=lambda: json.dumps(response))
-    @contextmanager
-    def connect(**kwargs):
-        assert kwargs["requires"] == {"system_prompt", "json_schema"}
-        yield SimpleNamespace(prompt=prompt)
-    source = SimpleNamespace(name="test", default_model="model", scope="institutional",
-                             organization=None, connect=connect)
-    def select(name, **kwargs):
-        assert kwargs["allowed_scopes"] == ("institutional", "local")
-        return source
-    inspector = TiffInspector(path, detail=0, max_text_length=1)
-    result = inspector.summarize_metadata(registry=SimpleNamespace(source=select))
-    assert len(calls) == 1
-    packet, options = calls[0]
-    serialized = json.dumps(packet, ensure_ascii=False)
-    assert path.name not in serialized and str(tmp_path) not in serialized
-    assert "full-resolution X/Y only: consistent" in serialized
-    assert "20000 pixels/cm and OME 0.5 µm/pixel agree exactly" in options["system"]
-    assert "partial/not_comparable" in options["system"]
-    assert "NOT a mismatch" in options["system"]
-    assert "no micrometer resolution" in options["system"]
-    computed = next(r for r in packet["records"] if r.get("origin") == "computed")
-    assert result["summary"]["findings"][0]["value"] == computed["value"]
-    assert "Computed evidence" in inspector.render_text()
-    assert inspector.validation_errors() == ()
-    assert result["coverage"]["computed_records_included"] == 1
-    assert len(calls) == 1
-
-
-def test_context_budget_and_mismatch_priority(tmp_path):
-    path = tmp_path / "budget.ome.tif"
-    write_ome(path)
-    inspector = TiffInspector(path)
-    checks = deepcopy(inspector.report["calibration"])
-    checks["series"] = [deepcopy(checks["series"][0]) for _ in range(20)]
-    for index, item in enumerate(checks["series"]):
-        item["series_index"] = index
-    checks["series"][-1]["status"] = "mismatch"
-    with tifffile.TiffFile(path, _multifile=False) as tiff:
-        packet = ai.collect_metadata(tiff, max_chars=4096, calibration=checks)
-    computed = [r for r in packet["records"] if r.get("origin") == "computed"]
-    assert computed and "series 19" in computed[0]["value"]
-    assert len(computed) < 20
-    assert packet["coverage"]["computed_records_available"] == 20
-    assert packet["coverage"]["computed_records_included"] == len(computed)
-    assert len(json.dumps(packet["records"], ensure_ascii=False, separators=(",", ":"))) <= 4096
-    assert packet["coverage"]["metadata_chars"] <= 4096
 
 
 def prepared_image(path, *, name=None, size=PixelSize(0.5, 0.6, "µm")):
