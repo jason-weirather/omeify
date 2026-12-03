@@ -112,8 +112,11 @@ may have full-resolution `PhysicalSizeX/Y` and proper TIFF `SubIFDs`, but no
 usable TIFF `XResolution/YResolution` for the reduced levels. The OME reader
 recovers **only an unambiguous integer scale** from verified, directly linked
 reduced IFDs with the same exact reduction factor in X and Y at every level.
-Explicit per-level pixel sizes always take priority; a disagreement disables
-inference rather than being silently repaired.
+Valid explicit per-level pixel sizes take priority; a disagreement disables
+ordinary inference. The documented [Bio-Formats copied-resolution compatibility
+rule](image_sources.md#bio-formats-copied-resolution-compatibility) is a narrow,
+warning-emitting exception for known copied native tags and a uniquely supported
+nominal integer hierarchy, including floor/ceiling-rounded sizes.
 
 This is a narrow *reader interpretation*, not retroactive MITI compliance or a
 claim that the acquisition's sampling phase has been measured. Inferred levels
@@ -898,8 +901,11 @@ action. At detail 1 and above, the usual level listings retain the original stor
 indices, dimensions and storage metadata.
 
 A reduced level whose calibration contradicts its full-image pyramid geometry is
-unsafe for physical-coordinate use. If native-resolution pixels and their mapping
-are independently valid, ordinary readers warn and expose only level zero. An
+unsafe for physical-coordinate use. Except for the documented Bio-Formats
+compatibility recovery, if native-resolution pixels and their mapping are
+independently valid, ordinary readers warn and expose only level zero. Recoverable
+Bio-Formats pyramids are marked `recovered` with the written and effective
+sampling evidence and retain their usable reduced levels. An
 explicit request for an excluded reduced level fails: native pixels cannot be
 silently returned in place of a differently sized coordinate grid. The stored
 pyramid remains unchanged. `omeify convert` can build a replacement pyramid from
@@ -908,9 +914,10 @@ native pixels; no separate repair operation is required.
 Missing calibration and contradictory calibration are different findings. A
 nonpyramidal image is valid and does not need a missing-pyramid warning. Unknown
 sampling or alignment phase remains unknown unless supported metadata or the
-existing exact SubIFD inference establishes it. Rounded dimension ratios are
-useful for detecting impossible declared geometry; they are not exact sampling
-transforms. Metadata checks do not verify every compressed pixel block or certify
+existing exact SubIFD inference establishes it. The writer-specific recovery can
+establish nominal scale, not phase. Rounded dimension ratios are useful for
+checking possible declared or inferred integer sampling; they are not exact
+sampling transforms. Metadata checks do not verify every compressed pixel block or certify
 microscope calibration accuracy.
 
 #### Deterministic calibration agreement

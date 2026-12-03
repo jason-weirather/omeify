@@ -83,7 +83,12 @@ multi-Z physical-size checklist.
    inventing missing values; unknown calibration or phase remains unknown.
    When an ordinal-only Z interpretation is explicitly authorized, preserve
    indices without pretending physical spacing or acquisition intent is known.
-   Rounded raster dimensions do not establish a sampling transform. Dataset
+   Rounded raster dimensions alone do not establish a sampling transform. A
+   documented reader compatibility rule may disregard a known writer-specific
+   calibration defect and recover a unique nominal sampling scale from a validated
+   hierarchy. Warn and retain the original declarations and recovery evidence in
+   inspection; do not invent phase, waive other contradictions, or weaken output
+   verification. Dataset
    `native_level` indexes usable native resolutions; Image `level` indexes that 2D
    observation's compatible pyramid. A Z-reduced coarse slice must never silently
    stand in for the exact optical section. Unsafe reduced TIFF levels are excluded

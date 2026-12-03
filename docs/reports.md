@@ -74,7 +74,7 @@ References resolve against packaged resources, never by fetching their `$id` URL
 | `crop_report.schema.json` | Crop export, including nested writer reports: `omeify.crop/6` |
 | `rgb_extraction_report.schema.json` | RGB plane reconstruction with explicit conversion policy: `omeify.extract_rgb/1` |
 | `crop_provenance.schema.json` | Embedded crop geometry/provenance: `omeify.crop_provenance/3` |
-| `tiff_inspection.schema.json` | TIFF inspection: `schema_version="4.0"` |
+| `tiff_inspection.schema.json` | TIFF inspection: `schema_version="4.1"` |
 | `zarr_inspection.schema.json` | Zarr inspection, including discovery metadata snapshots: `omeify.zarr_inspect/2` |
 | `zarr_write_report.schema.json` | Zarr single-image/temporary writer: `omeify.zarr_write/1` |
 | `zarr_collection_report.schema.json` | Zarr collection writer report: `omeify.zarr_collection/1` |
@@ -160,9 +160,9 @@ including the ordered logical channel selection and rename mapping.
 Other caller-supplied provenance objects are intentionally not given invented
 biological semantics; they are copied deliberately and need sharing review.
 
-## TIFF inspection report version 4
+## TIFF inspection report version 4.1
 
-TIFF inspection reports use `schema_version="4.0"`. Each series adds a structured
+TIFF inspection reports use `schema_version="4.1"`. Each series has a structured
 pyramid assessment describing stored levels, usable levels, diagnostic issues and
 the action ordinary readers take. The original `level_count` and `levels` fields
 continue to describe storage; they include rejected levels and are never replaced
@@ -174,13 +174,25 @@ The assessment is `series[i].pyramid`. Its fields are `status`,
 `rejected_level_indices`, `action` and `issues`. Issue records include `code`,
 `level` and `message`, plus measured `base_shape_yx`, `shape_yx` and
 `declared_downsample_yx` where available. A missing usability decision is `null`,
-not a claim that the file has zero usable levels.
+not a claim that the file has zero usable levels. Version 4.1 adds `recovered`
+and action `recover_bioformats`, with per-level issue codes
+`bioformats_copied_resolution` or `bioformats_nominal_sampling`. Recovery issues
+record `affected_plane_count`, `effective_downsample_yx` and
+`effective_pixel_size_um_yx` in Y/X order; copied pairs additionally report
+`declared_pixel_size_um_yx` and `declared_downsample_yx` for the first affected
+mapped plane, normalized using the usual reader calibration precision. Raw TIFF
+tags remain visible at detail 3. The effective geometry is a nominal inferred
+scale, not a measurement or an established alignment phase. Recovery never
+removes a stored level from the report or edits the file. Consumers validating
+the previous strict schema must accept the new status/action and optional fields;
+older 4.0 reports are not rewritten.
 
 | Status | Meaning |
 |---|---|
 | `not_pyramidal` | The native level is the only stored level; this is valid. |
 | `consistent` | The available pyramid metadata passes the reader's consistency checks. |
 | `unknown` | Level-local reads remain usable, but some sampling or offset information is unknown. |
+| `recovered` | Known Bio-Formats copied calibration was disregarded with a warning; the validated hierarchy retains nominal inferred scales and unknown phase. |
 | `unsafe` | Contradictory or invalid metadata requires native fallback or a reader error, as specified by `action`. |
 | `not_assessed` | The inspector did not select a supported reader profile; it makes no usability claim. |
 

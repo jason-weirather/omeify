@@ -1,7 +1,7 @@
 """Metadata-only safety assessment for TIFF reduced-resolution hierarchies.
 
-Raster extents are a consistency check, never a source of invented sampling
-transforms. The check is intentionally not applied to general ImageLevels or
+Raster extents normally serve as a consistency check. A documented OME
+compatibility recovery can establish nominal sampling, never its phase. The check is intentionally not applied to general ImageLevels or
 NGFF arrays, which may describe explicitly translated or cropped grids.
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ from .image_metadata import ImageLevel
 
 
 class PyramidWarning(UserWarning):
-    """A TIFF's reduced levels were excluded; reads use its valid native level."""
+    """A TIFF pyramid required documented recovery or native-only fallback."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,13 +25,21 @@ class PyramidIssue:
     base_shape_yx: tuple[int, int] | None = None
     shape_yx: tuple[int, int] | None = None
     declared_downsample_yx: tuple[float, float] | None = None
+    effective_downsample_yx: tuple[float, float] | None = None
+    declared_pixel_size_um_yx: tuple[float, float] | None = None
+    effective_pixel_size_um_yx: tuple[float, float] | None = None
+    affected_plane_count: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         result = {"code": self.code, "level": self.level, "message": self.message}
-        for name in ("base_shape_yx", "shape_yx", "declared_downsample_yx"):
+        for name in ("base_shape_yx", "shape_yx", "declared_downsample_yx",
+                     "effective_downsample_yx", "declared_pixel_size_um_yx",
+                     "effective_pixel_size_um_yx"):
             value = getattr(self, name)
             if value is not None:
                 result[name] = list(value)
+        if self.affected_plane_count is not None:
+            result["affected_plane_count"] = self.affected_plane_count
         return result
 
 
@@ -90,12 +98,18 @@ def level_geometry_issue(base: ImageLevel, level: ImageLevel) -> PyramidIssue | 
 def assess_levels(
     levels: tuple[ImageLevel, ...], *, stored_level_count: int,
     rejected_issues: tuple[PyramidIssue, ...] = (),
+    recovered_issues: tuple[PyramidIssue, ...] = (),
 ) -> PyramidAssessment:
     """Describe the usable level inventory after native and reduced validation."""
     if rejected_issues:
         return PyramidAssessment(
             "unsafe", stored_level_count, (0,), tuple(range(1, stored_level_count)),
             "native_only", rejected_issues,
+        )
+    if recovered_issues:
+        return PyramidAssessment(
+            "recovered", stored_level_count, tuple(level.index for level in levels), (),
+            "recover_bioformats", recovered_issues,
         )
     unknown = tuple(
         PyramidIssue(

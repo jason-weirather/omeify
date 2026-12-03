@@ -20,7 +20,7 @@
       "const": "omeify.schemas/tiff_inspection.schema.json"
     },
     "schema_version": {
-      "const": "4.0"
+      "const": "4.1"
     },
     "detail": {
       "type": "integer",
@@ -777,16 +777,21 @@
         "message": {"type": "string", "minLength": 1},
         "base_shape_yx": {"$ref": "#/$defs/nullableShapeYX"},
         "shape_yx": {"$ref": "#/$defs/nullableShapeYX"},
-        "declared_downsample_yx": {
-          "oneOf": [
-            {"type": "null"},
-            {
-              "type": "array", "minItems": 2, "maxItems": 2,
-              "items": {"type": "number", "exclusiveMinimum": 0}
-            }
-          ]
-        }
+        "declared_downsample_yx": {"$ref": "#/$defs/nullablePositivePair"},
+        "effective_downsample_yx": {"$ref": "#/$defs/nullablePositivePair"},
+        "declared_pixel_size_um_yx": {"$ref": "#/$defs/nullablePositivePair"},
+        "effective_pixel_size_um_yx": {"$ref": "#/$defs/nullablePositivePair"},
+        "affected_plane_count": {"type": "integer", "minimum": 0}
       }
+    },
+    "nullablePositivePair": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "array", "minItems": 2, "maxItems": 2,
+          "items": {"type": "number", "exclusiveMinimum": 0}
+        }
+      ]
     },
     "nullableShapeYX": {
       "oneOf": [
@@ -806,7 +811,7 @@
       ],
       "properties": {
         "status": {
-          "enum": ["not_pyramidal", "consistent", "unknown", "unsafe", "not_assessed"]
+          "enum": ["not_pyramidal", "consistent", "unknown", "recovered", "unsafe", "not_assessed"]
         },
         "stored_level_count": {"type": "integer", "minimum": 1},
         "usable_level_count": {"type": ["integer", "null"], "minimum": 0},
@@ -818,7 +823,7 @@
           "type": "array", "uniqueItems": true,
           "items": {"type": "integer", "minimum": 0}
         },
-        "action": {"enum": ["none", "native_only", "error", "not_assessed"]},
+        "action": {"enum": ["none", "recover_bioformats", "native_only", "error", "not_assessed"]},
         "issues": {
           "type": "array", "items": {"$ref": "#/$defs/pyramidIssue"}
         }

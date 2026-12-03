@@ -403,7 +403,7 @@ sampling remains `None`. Code requiring a known transform must check those field
 
 `ImageLevel` contains sampling information. A 5-by-7 raster reduced 2x has
 shape 3-by-4 and still has a 2x sampling step: a rounded shape ratio is **not**
-that sampling step. Reader-declared physical calibration takes precedence.
+that sampling step. Valid reader-declared physical calibration takes precedence.
 
 **Conservative OME-TIFF SubIFD recovery:** when reduced TIFF pages lack usable
 independent pixel sizes, the OME reader can recover a scale from the actual
@@ -411,7 +411,8 @@ per-channel `SubIFDs` (tag 330) pointers, not from a collection of similarly
 sized TIFF images. Every reduced page must carry the reduced-image flag; the
 full pyramid must have an **exact** constant isotropic integer reduction in X/Y
 at every level. Contradictory TIFF pixel-size/scale declarations cause the
-native-only fallback described below. Rounded/odd-size reductions and missing
+native-only fallback described below, except for the specific Bio-Formats recovery
+rule. Rounded/odd-size reductions and missing
 reduced-image flags can keep otherwise usable levels' scales unknown. A malformed
 per-plane SubIFD link is an unsafe reduced level, not missing calibration. The conservative rule
 is intentionally narrower than the range of legal OME-TIFF pyramids.
@@ -424,7 +425,56 @@ are decoded to recover metadata, and no source TIFF is changed. This reader
 fallback does not relax Omeify's writer/verification profile or override a
 linked, explicit Omeify geometry annotation. Other TIFF/vendor readers do not use
 this structural inference. Missing TIFF calibration is DEBUG-only during ordinary
-opens; recovered OME levels are logged at INFO.
+opens; ordinary exact SubIFD inference is logged at INFO.
+
+### Bio-Formats copied-resolution compatibility
+
+Bio-Formats can write the native `XResolution`, `YResolution` and `ResolutionUnit`
+into reduced TIFF IFDs instead of adjusting their physical pixel density. This
+behavior is documented in [Bio-Formats issue #4525](https://github.com/ome/bioformats/issues/4525),
+with a synthetic reproduction in 9.0.0-rc5 and older exported files. Its OME
+root `Creator` normally has the form `OME Bio-Formats <version>` (see
+[`FormatTools.CREATOR`](https://github.com/ome/bioformats/blob/v9.0.0-rc5/components/formats-api/src/loci/formats/FormatTools.java#L293)).
+Omeify recognizes the anchored product name, with optional `OME` prefix,
+case and optional hyphen or space between Bio and Formats, and a version beginning
+with a digit (optional `v`); name-only declarations are accepted. No version
+allowlist is used. The TIFF Software tag and arbitrary descriptive text do not
+establish creator identity. Bio-Formats' `ometiff.preserve_creator` option can
+retain an unrelated creator, so files without a recognized creator do not qualify
+for this exception.
+
+When ordinary reduced-level validation would quarantine the hierarchy, and there
+is no linked authoritative Omeify geometry record, the reader may recover it:
+
+1. Native metadata and mapped physical planes must pass ordinary validation;
+   every native IFD must additionally have usable TIFF X/Y calibration agreeing
+   with the base pixel size within the existing 1e-5 relative tolerance.
+2. Every mapped C/Z/T plane must have the complete direct SubIFD hierarchy,
+   reduced-image flags, matching level shapes, dtype, sample layout and RGB
+   profile. No raster payload is decoded for recovery.
+3. A **unique** constant isotropic integer step greater than one must explain
+   both axes at every level, allowing floor or ceiling rounding in consecutive
+   and base-relative raster sizes. Ambiguity or a changing factor fails; no
+   preference for 2x or arbitrary ratio-based estimate is used.
+4. Each reduced IFD's paired physical TIFF calibration must either match the
+   mapped native pair (and common base calibration) or agree with the recovered
+   nominal scale, within 1e-5 relative tolerance. Genuinely absent or explicitly
+   nonphysical pairs may be treated as missing. A partial, invalid or unrelated
+   contradictory calibration vetoes recovery. At least one copied native pair
+   must actually be present.
+
+Only after the complete hierarchy passes does the reader disregard the copied
+pairs and expose all original reduced rasters, with `downsample_yx=(step**level,)*2`
+and base-calibrated nominal `pixel_size`. All recovered reduced levels retain
+`offset_yx=None` and unknown origin: the downsampling kernel, sampling phase and
+exact alignment are not inferred. Matching independent calibration is checked
+against the nominal grid, rather than used to override it. The original pixels
+and tags are unchanged. This is automatic read-side compatibility, not a CLI
+option or a relaxation of the writer's verification contract. Correctly calibrated
+Bio-Formats files follow the ordinary path; unrecognized or unproved defects
+retain the native-only fallback. A `PyramidWarning` is emitted once per source
+open, and inspection reports `recovered` / `recover_bioformats`, affected planes,
+and representative written versus effective physical calibration.
 
 ### Unsafe TIFF pyramids
 
@@ -434,6 +484,7 @@ with its full-field raster extent, allowing one reduced pixel of floor/ceiling
 rounding per axis and TIFF calibration precision. A shrinking axis with a unit
 sampling step is contradictory even for tiny rasters. These checks detect copied
 native-resolution tags without deriving a replacement transform from shape ratios.
+Only the documented Bio-Formats compatibility rule above can recover that defect.
 The full-field check applies to TIFF reduced hierarchies, not general array or
 NGFF grids whose explicitly declared transforms can describe cropped fields.
 
@@ -460,8 +511,8 @@ source file is modified. Native reads retain their usual bounded regional decodi
 A genuinely nonpyramidal source causes no pyramid warning.
 
 `omeify inspect` reports the **stored** levels and their safety assessment, including
-the native-only fallback, without emitting the ordinary reader warning or hiding
-the rejected levels. Rebuild an output explicitly from native pixels with `convert`:
+the native-only fallback or Bio-Formats recovery, without emitting the ordinary
+reader warning or hiding the rejected levels. Rebuild an output explicitly from native pixels with `convert`:
 
 ```bash
 omeify convert input.ome.tif --type ome_tiff --compression Deflate -o rebuilt.ome.tif
@@ -469,8 +520,8 @@ omeify convert input.ome.tif --type ome_tiff --compression Deflate -o rebuilt.om
 
 Conversion constructs a fresh pyramid through the existing writer. Deflate avoids
 lossy JPEG encoding; normal RGB color-management rules still apply. There is no
-separate repair command. For strict pipelines that should stop at a fallback,
-use Python's standard warning filter rather than a second reader policy API:
+separate repair command. For strict pipelines that should stop at a fallback or
+compatibility recovery, use Python's standard warning filter rather than a second reader policy API:
 
 ```python
 import warnings

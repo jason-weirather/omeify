@@ -18,6 +18,8 @@ from ..tiff import TiffPlaneReader
 from .ome_index import OMEPlaneIndex
 from ..pixel_size import PixelSize, consistent_tiff_resolution_pixel_size, pixel_size_from_xy_units
 from ..read_cache import DEFAULT_CACHE_BYTES
+from ..pyramid import PyramidIssue
+from .bioformats import is_bioformats_creator, recover_bioformats_levels
 from .base import TiffSource
 
 LOGGER = logging.getLogger(__name__)
@@ -238,10 +240,22 @@ class OMESource(TiffSource):
         geometry = read_geometry(root, images[summary["index"]])
         # A linked Omeify geometry record is authoritative. Do not use a structural
         # fallback to paper over broken calibration in a self-described image.
+        recovered_issues = ()
         if geometry is None:
-            levels = self._infer_subifd_sampling(levels)
+            if self._pyramid_issues and is_bioformats_creator(root.get("Creator")):
+                try:
+                    levels, recovered_issues = recover_bioformats_levels(self, levels[0], count)
+                except (ValueError, TypeError, IndexError, OverflowError) as error:
+                    self._pyramid_issues += (PyramidIssue(
+                        "bioformats_recovery_refused", None,
+                        f"Bio-Formats compatibility recovery not established: {error}",
+                    ),)
+                else:
+                    self._pyramid_issues = ()
+            if not recovered_issues:
+                levels = self._infer_subifd_sampling(levels)
         levels = calibrated_levels(levels, geometry)
-        levels = self._assess_levels(levels)
+        levels = self._assess_levels(levels, recovered_issues=recovered_issues)
         profile = pages[0].iccprofile if kind == "rgb" else None
         return ImageMetadata(
             axes=axes, shape=levels[0].shape, dtype=native.dtype, image_type=kind,
@@ -361,7 +375,12 @@ class OMESource(TiffSource):
             # resolution tags are only a fallback when both are absent. Do not
             # reject a plane for disagreeing *non-authoritative* TIFF tags.
             pixels = self._plane_map.pixels
-            if pixels.get("PhysicalSizeX") is None and pixels.get("PhysicalSizeY") is None:
+            # The compatibility path already validated every mapped plane's
+            # reduced tags, including any copied native calibration. Do not
+            # re-interpret those raw tags here as independent calibration.
+            recovered = self._pyramid_assessment.action == "recover_bioformats"
+            if (not (i and recovered) and pixels.get("PhysicalSizeX") is None
+                    and pixels.get("PhysicalSizeY") is None):
                 size = consistent_tiff_resolution_pixel_size(pages)
                 if size is not None and expected.pixel_size is not None:
                     a, b = size.converted_to("µm"), expected.pixel_size.converted_to("µm")

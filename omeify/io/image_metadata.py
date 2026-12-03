@@ -62,8 +62,8 @@ def _freeze_channel_metadata(value: Any, ancestors: tuple[int, ...] = ()) -> Any
 class ImageLevel:
     """One resolution, using level-local pixel-edge coordinates and half-open bounds.
 
-    ``downsample_yx`` is an explicitly known sampling scale relative to level zero,
-    NOT the ratio of rounded raster dimensions. None means unknown. All levels
+    ``downsample_yx`` is a declared or supported nominal sampling scale relative
+    to level zero, NOT the ratio of rounded raster dimensions. None means unknown. All levels
     share axis directions; arbitrary registration is not modeled. ``offset_yx``
     maps level-local pixel EDGES to base pixel edges after applying downsample.
     ``origin_yx`` is the physical position of pixel CENTER (0,0), in micrometers;

@@ -3,8 +3,10 @@
 **Predictable OME-TIFF and OME-Zarr image I/O for microscopy.**
 
 TIFF readers validate pyramid metadata before exposing reduced resolutions.
-Contradictory reduced geometry triggers a visible `PyramidWarning` and a native-only
-fallback when native metadata is valid; explicit excluded-level reads still fail.
+Known Bio-Formats copied-resolution tags can be recovered automatically with a
+visible `PyramidWarning` when a unique integer pyramid scale is established.
+Other unsafe reduced geometry triggers a warning and native-only fallback when
+native metadata is valid; explicit excluded-level reads still fail.
 `image.levels` and `dataset.levels` list usable resolutions. `omeify inspect` keeps
 the complete stored hierarchy and describes the issue and reader action. Use
 `omeify convert` to rebuild from native pixels. See

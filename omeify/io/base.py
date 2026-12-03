@@ -78,8 +78,9 @@ class Image:
     def levels(self) -> tuple[ImageLevel, ...]:
         """Usable resolutions, including native level zero, not a raw storage inventory.
 
-        Unknown sampling remains None. Contradictory TIFF reduced levels are
-        excluded with a PyramidWarning; inspect() retains their diagnostics.
+        Unknown sampling remains None. Known Bio-Formats copied calibration can
+        be recovered with a PyramidWarning; other contradictory TIFF reduced
+        levels are excluded with a warning. inspect() retains their diagnostics.
         """
         return self._metadata.levels
 

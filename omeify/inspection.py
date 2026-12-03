@@ -18,7 +18,7 @@ from omeify.terminal import escape_terminal
 from omeify.utils.miti_header_validator import validate_miti_ome_tiff_header
 
 _INSPECTION_SCHEMA_RESOURCE = "omeify.schemas/tiff_inspection.schema.json"
-_INSPECTION_SCHEMA_VERSION = "4.0"
+_INSPECTION_SCHEMA_VERSION = "4.1"
 _DEFAULT_DETAIL = 1
 _DEFAULT_MAX_TEXT_LENGTH = 240
 _MAX_XML_CHILDREN = 100
@@ -789,6 +789,9 @@ def _pyramid_tree(check: dict[str, Any]) -> _TreeNode:
     )
     actions = {
         "none": "Normal reads retain the usable levels listed in this assessment.",
+        "recover_bioformats": "Normal reads warn and retain the reduced levels using inferred "
+                              "nominal sampling; stored tags remain unchanged. Sampling phase "
+                              "is unknown. Rebuild with omeify convert for corrected output tags.",
         "native_only": "Normal reads warn and use native level 0 only. Reduced levels "
                        "are excluded; rebuild from native pixels with omeify convert.",
         "error": "Normal reads fail metadata validation; no safe fallback is established.",
@@ -811,6 +814,14 @@ def _pyramid_tree(check: dict[str, Any]) -> _TreeNode:
         if issue.get("declared_downsample_yx") is not None:
             factors = ", ".join(f"{value:.9g}" for value in issue["declared_downsample_yx"])
             evidence.append(f"declared native sampling step YX=({factors})")
+        for field, description in (
+            ("effective_downsample_yx", "effective nominal sampling step YX"),
+            ("declared_pixel_size_um_yx", "written pixel size YX (µm; example copied pair)"),
+            ("effective_pixel_size_um_yx", "effective nominal pixel size YX (µm)"),
+        ):
+            if issue.get(field) is not None:
+                values = ", ".join(f"{value:.9g}" for value in issue[field])
+                evidence.append(f"{description}=({values})")
         if evidence:
             node.children.append(_TreeNode("; ".join(evidence)))
         root.children.append(node)

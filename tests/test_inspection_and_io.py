@@ -302,7 +302,7 @@ def test_cli_inspect_text_json_and_output_file(tmp_path: Path) -> None:
     )
     assert output_result.exit_code == 0, output_result.output
     assert output_result.output == ""
-    assert json.loads(output.read_text(encoding="utf-8"))["schema_version"] == "4.0"
+    assert json.loads(output.read_text(encoding="utf-8"))["schema_version"] == "4.1"
 
 
 def test_tiff_inspection_does_not_initialize_zarr_transport(tmp_path: Path) -> None:

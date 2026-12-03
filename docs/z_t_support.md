@@ -91,7 +91,10 @@ surface. These two index spaces can differ. The dataset API deliberately uses
 continues indexing the selected Image's own **plane-preserving** resolutions.
 
 Contradictory TIFF reduced levels are excluded with a `PyramidWarning`, leaving
-one usable native level when its metadata validates. OME headers are assessed
+one usable native level when its metadata validates, unless the documented
+Bio-Formats copied-resolution recovery succeeds. That recovery emits the same
+warning category and retains the original reduced levels with nominal scale and
+unknown phase. OME headers are assessed
 across the mapped Z/T planes before exposing this shared inventory. Borrowed planes,
 blocks, views, and prefetch cannot access excluded levels; an explicit unavailable
 `native_level` raises rather than substituting native coordinates. `omeify inspect`

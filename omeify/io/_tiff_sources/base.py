@@ -68,7 +68,16 @@ class TiffSource(ImageSource):
         self._load_file(self._tiff)
         self._metadata = self._describe()
         assessment = self._pyramid_assessment
-        if assessment is not None and assessment.action == "native_only":
+        if assessment is not None and assessment.action == "recover_bioformats":
+            warnings.warn(
+                f"TIFF {self.path}, series {self.series_index}: recognized Bio-Formats "
+                "copied native resolution tags (ome/bioformats#4525). "
+                f"Using inferred nominal sampling for {assessment.stored_level_count - 1} "
+                "reduced levels; sampling phase remains unknown. Original TIFF tags "
+                "are unchanged. Use omeify inspect for the stored and effective calibration.",
+                PyramidWarning, stacklevel=3,
+            )
+        elif assessment is not None and assessment.action == "native_only":
             first = assessment.issues[0].message
             remaining = len(assessment.issues) - 1
             more = f" {remaining} additional issue(s) are described by inspect." if remaining else ""
@@ -155,7 +164,7 @@ class TiffSource(ImageSource):
 
     def _describe_level(
         self, index: int, axes: str, channels: int, pixel_size: PixelSize | None,
-        base_dtype: np.dtype,
+        base_dtype: np.dtype, *, read_calibration: bool = True,
     ) -> ImageLevel:
         item = self.native_levels[index]
         pages = self._level_pages(index)
@@ -182,8 +191,9 @@ class TiffSource(ImageSource):
                 raise ValueError("Pyramid sample organization differs from the base image")
         shape = ((channels, height, width) if axes == "CYX" else
                  (height, width, 3) if axes == "YXS" else (height, width))
-        size = pixel_size if index == 0 else consistent_tiff_resolution_pixel_size(pages)
-        if index and size is None:
+        size = (pixel_size if index == 0 else
+                consistent_tiff_resolution_pixel_size(pages) if read_calibration else None)
+        if index and size is None and read_calibration:
             # Exact linked OME SubIFDs may independently establish missing scales.
             LOGGER.debug(
                 "Pyramid level %s has no independent TIFF physical calibration", index,
@@ -197,10 +207,12 @@ class TiffSource(ImageSource):
     def _validate_level(self, level: ImageLevel, *, base: ImageLevel, dtype: np.dtype) -> None:
         """Validate additional mapped planes for backends supporting Z/T."""
 
-    def _assess_levels(self, levels: tuple[ImageLevel, ...]) -> tuple[ImageLevel, ...]:
+    def _assess_levels(
+        self, levels: tuple[ImageLevel, ...], *, recovered_issues: tuple[PyramidIssue, ...] = (),
+    ) -> tuple[ImageLevel, ...]:
         self._pyramid_assessment = assess_levels(
             levels, stored_level_count=len(self.native_levels),
-            rejected_issues=self._pyramid_issues,
+            rejected_issues=self._pyramid_issues, recovered_issues=recovered_issues,
         )
         return levels
 
