@@ -8,6 +8,7 @@ from pathlib import Path
 from ._tiff_sources.ome import OMESource
 from .base import LabelImage, MultichannelImage
 from .file_image import FileImage
+from .read_cache import DEFAULT_CACHE_BYTES
 
 
 class OMETiffReader(PlaneReaderMixin, FileImage, MultichannelImage):
@@ -16,7 +17,7 @@ class OMETiffReader(PlaneReaderMixin, FileImage, MultichannelImage):
     input_type_description = "OME-TIFF"
 
     def __init__(self, path: str | Path, *, series: int = 0, z=None, t=None,
-                 cache_bytes=64 * 1024 * 1024) -> None:
+                 cache_bytes=DEFAULT_CACHE_BYTES) -> None:
         super().__init__(OMESource(path, series=series, z=z, t=t, cache_bytes=cache_bytes))
 
 
@@ -27,7 +28,7 @@ class OMETiffLabelReader(PlaneReaderMixin, FileImage, LabelImage):
 
     def __init__(
         self, path: str | Path, *, series: int = 0, background_label: int = 0, z=None, t=None,
-        cache_bytes=64 * 1024 * 1024,
+        cache_bytes=DEFAULT_CACHE_BYTES,
     ) -> None:
         super().__init__(OMESource(
             path, series=series, labels=True, background_label=background_label,

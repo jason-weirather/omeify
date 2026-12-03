@@ -4,6 +4,7 @@ from .concatenation import ConcatSeries, concat
 from .cropping import crop
 from .inspection import TiffInspector
 from .io import (
+    DEFAULT_CACHE_BYTES,
     OMEZarrReader, OMEZarrLabelReader, OMEZarrWriter, OMEZarrCollectionWriter, TemporaryOMEZarrWriter,
     AkoyaFusionQPTiffReader,
     AkoyaHEQPTiffReader,
@@ -32,6 +33,7 @@ from .rgb_extraction import extract_rgb, probe_rgb
 from .zarr_inspection import ZarrInspector
 
 __all__ = [
+    "DEFAULT_CACHE_BYTES",
     "ZarrInspector",
     "OMEZarrReader",
     "OMEZarrLabelReader",

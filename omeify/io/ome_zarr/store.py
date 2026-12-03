@@ -34,6 +34,11 @@ def location(path: str | Path) -> str | Path:
 
 def read_store(path: str | Path, *, storage_options: dict | None = None,
                cache_bytes: int = 64 * 1024 * 1024):
+    """Encoded-only cache; source sessions pass their own quarter-budget here.
+
+    The standalone allowance is for metadata inspection, separate from the
+    aggregate reader cache default.
+    """
     import zarr
 
     from ..image_metadata import integer

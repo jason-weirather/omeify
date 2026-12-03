@@ -85,6 +85,57 @@ provider's validated, immutable descriptor, not a second consumer API.
 Physical TIFF planes are private encoder details, not an alternative provider
 contract. The storage backend is not exposed through `image.source`.
 
+## Reader cache budgets
+
+File readers default to **512 MiB per source session**, exposed as
+`omeify.DEFAULT_CACHE_BYTES`. TIFF uses this for decoded tiles/strips; OME-Zarr
+uses 384 MiB for decoded chunks and 128 MiB for encoded responses. This is a
+retention ceiling, allocated as blocks are read. It is not reserved at open and
+does not bound total process memory: output arrays, codec scratch, metadata,
+Python bookkeeping and in-flight work are additional.
+
+The source owns one budget across channels, resolutions and borrowed Z/T plane
+views. Opening another independent reader creates another budget. For example,
+eight active readers can retain up to 4 GiB of cache payloads at the default.
+Set `cache_bytes` explicitly when worker count or the application's overall
+memory budget calls for a smaller allowance. `cache_bytes=0` disables retention.
+
+All OME readers, the six vendor readers (including `AperioSVSReader`),
+`open_dataset()` and the `source_reader()` factory accept the override:
+
+```python
+from omeify import AperioSVSReader, OMETiffReader, open_dataset
+
+# A bounded allowance for each worker in a parallel extraction job.
+with AperioSVSReader("slide.svs", cache_bytes=64 * 1024**2) as image:
+    patch = image.read_region(0, 256, 0, 256)
+
+# Leave more room for repeated high-plex reads when the application can afford it.
+with OMETiffReader("multiplex.ome.tif", cache_bytes=1024 * 1024**2) as image:
+    patch = image.read_region(0, 256, 0, 256)
+    print(image.cache_info())
+
+with open_dataset("stack.zarr", input_type="ome_zarr", cache_bytes=256 * 1024**2) as dataset:
+    print(dataset.cache_info())
+```
+
+The useful cache size depends on the decoded blocks revisited before eviction.
+For example, one 1024 x 1024 float32 tile occupies 4 MiB. A patch crossing four
+tile positions across 30 channels touches 480 MiB even if the requested output
+patch is small. A 512 MiB TIFF cache can retain those blocks; a 256 MiB cache
+cannot. The same decoded working set exceeds a 512 MiB Zarr session's 384 MiB
+decoded tier. Conversely, a one-pass scan with no later reuse can fill a larger
+cache without becoming faster. A 512-pixel tile edge and a 512 MiB cache are
+different quantities; the cache does not require a power-of-two allowance.
+
+OME readers and datasets expose `cache_info()` for hit/load/eviction and payload
+residency counters. Measure timed reads as well as counters: additional cache
+hits matter only when they avoid meaningful work. `clear_cache()` evicts payloads
+but does not reset the accumulated counters. Existing private writer streaming
+caches retain their separate 64 MiB allowance; processing block limits and
+explicit verification budgets are independent of the source-reader default.
+See the [reproducible cache benchmark](development.md#read-cache-benchmark).
+
 ## 1. Read, select channels, and write
 
 Run in a kernel with this checkout installed. These examples assume the input

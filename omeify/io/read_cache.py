@@ -16,6 +16,13 @@ import numpy as np
 
 from .image_metadata import integer
 
+# Per-source retained payloads, shared across its channels, levels and plane views.
+# The allowance is filled on demand; it is not preallocated or a process RAM cap.
+DEFAULT_CACHE_BYTES = 512 * 1024 * 1024
+
+# Private writer passes stream through their inputs and keep a smaller allowance.
+STREAMING_CACHE_BYTES = 64 * 1024 * 1024
+
 T = TypeVar("T")
 
 
@@ -59,7 +66,7 @@ class ReadCache:
     budget bounds retained payloads, not return arrays or upstream codec scratch.
     """
 
-    def __init__(self, max_bytes: int = 64 * 1024 * 1024):
+    def __init__(self, max_bytes: int = DEFAULT_CACHE_BYTES):
         self.max_bytes = integer(max_bytes, "cache_bytes")
         self._entries: OrderedDict[Hashable, _Entry] = OrderedDict()
         # OrderedDict keeps the LRU for all entries. An independent index of

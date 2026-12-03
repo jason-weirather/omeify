@@ -231,7 +231,10 @@ chunks, so a chunk spanning channels or several Z/T positions can be reused
 without decoding it again. Zarr continues to own codecs, shard interpretation and
 range I/O; Omeify does not implement its own codec stack.
 
-`cache_bytes` is an aggregate retained-payload allowance, default 64 MiB.
+`cache_bytes` is an aggregate retained-payload allowance, default 512 MiB
+(`omeify.DEFAULT_CACHE_BYTES`). It grows as blocks are read, without reserving
+the allowance at open. Independent source sessions each have their own budget;
+channels, levels and borrowed plane views share the owning source's budget.
 TIFF uses the allowance for decoded segments; Zarr divides it between encoded
 responses (one quarter) and decoded native blocks (three quarters). Speculative
 encoded responses are not admitted into the encoded cache. At most a quarter of
@@ -250,8 +253,15 @@ waits for current source access before eviction. Concurrent identical block
 requests share a cache load. Source accesses are conservatively serialized where
 needed for backend safety. Ordinary reads do not start speculative workers.
 
-For TIFF time series stored as thousands of narrow strips per plane, the 64 MiB
-cache can contain tens of thousands of small entries. Eviction tracks speculative
+Use an explicit smaller `cache_bytes` for many independent readers or streaming
+jobs, or `0` when retained blocks will not be reused. The
+[reader cache guide](image_sources.md#reader-cache-budgets) covers tuning and
+vendor reader overrides. Private writer streaming/verification caches and
+`read_block(max_bytes=...)` have independent limits; this default is not a larger
+permission to materialize output arrays.
+
+For TIFF time series stored as thousands of narrow strips per plane, the bounded
+cache can contain many thousands of small entries. Eviction tracks speculative
 blocks separately and selects its victim in constant time with respect to cache
 entry count. Filling the cache therefore does not introduce a linear scan for
 every new strip. This does not keep a full time series resident or prevent an

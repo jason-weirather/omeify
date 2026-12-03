@@ -7,6 +7,7 @@ from .channel import Channel
 from .image_metadata import ImageLevel, ImageMetadata
 from .image_source import ImageSource
 from .pixel_size import PixelSize
+from .read_cache import DEFAULT_CACHE_BYTES
 from .vendor_tiff_readers import (
     AkoyaFusionQPTiffReader,
     AkoyaHEQPTiffReader,
@@ -17,6 +18,7 @@ from .vendor_tiff_readers import (
 )
 
 __all__ = [
+    "DEFAULT_CACHE_BYTES",
     "OMEZarrReader",
     "OMEZarrLabelReader",
     "OMEZarrWriter",

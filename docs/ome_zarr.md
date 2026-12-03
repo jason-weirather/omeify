@@ -328,10 +328,15 @@ with OMEZarrReader("https://example.org/datasets/tonsil-v1/image.ome.zarr") as i
 That URL is illustrative, not a hosted Omeify dataset. An ordinary static HTTP
 server can serve an unsharded store. No directory listing, complete download or
 persistent disk cache is required. A read transfers metadata and encoded chunks
-needed for its region. Each source session has a bounded 64 MiB retained-payload budget, shared across
-plane views: one quarter encoded responses and three quarters decoded native
-blocks. `cache_bytes=0` disables retention and `image.clear_cache()` evicts it.
+needed for its region. Each source session defaults to a bounded 512 MiB
+retained-payload budget, shared across plane views: 128 MiB for encoded responses
+and 384 MiB for decoded native blocks. The split remains one quarter / three
+quarters when callers supply a different `cache_bytes` budget. The cache fills
+on demand. `cache_bytes=0` disables retention and `image.clear_cache()` evicts it.
 This does not bound codec scratch, in-flight buffers or returned arrays.
+Independent source sessions each have their own allowance; see
+[reader cache budgets](image_sources.md#reader-cache-budgets) before opening many
+readers in parallel.
 
 Library `storage_options` are passed deliberately to fsspec for transport settings.
 Use plain store-root URLs, not credentials or signed query parameters embedded in

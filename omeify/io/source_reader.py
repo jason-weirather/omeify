@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Literal
 
 from .ome_tiff_reader import OMETiffReader, OMETiffLabelReader
+from .read_cache import DEFAULT_CACHE_BYTES
 from .vendor_tiff_readers import (
     AkoyaFusionQPTiffReader,
     AkoyaHEQPTiffReader,
@@ -59,6 +60,7 @@ def source_reader(
     group: str = "", z: int | None = None, t: int | None = None,
     image_type: str | None = None, intrinsic_only: bool = False,
     storage_options: dict | None = None,
+    cache_bytes: int = DEFAULT_CACHE_BYTES,
 ):
     """Construct the explicitly selected source-format reader.
 
@@ -72,7 +74,7 @@ def source_reader(
             raise ValueError("channel_name_field is only valid for qptiff_fusion input")
         return OMEZarrReader(input_path, series=series, group=group, z=z, t=t,
                              image_type=image_type, intrinsic_only=intrinsic_only,
-                             storage_options=storage_options)
+                             storage_options=storage_options, cache_bytes=cache_bytes)
     if group or intrinsic_only or storage_options is not None:
         raise ValueError("group, intrinsic_only and remote options require OME-Zarr input")
     if (z is not None or t is not None) and input_type != "ome_tiff":
@@ -84,31 +86,33 @@ def source_reader(
     if input_type == "qptiff_mif":
         if channel_name_field is not None:
             raise ValueError("channel_name_field is only valid for qptiff_fusion input")
-        return AkoyaMIFQPTiffReader(input_path, series=series)
+        return AkoyaMIFQPTiffReader(input_path, series=series, cache_bytes=cache_bytes)
     if input_type == "qptiff_fusion":
         return AkoyaFusionQPTiffReader(
             input_path,
             series=series,
             channel_name_field=channel_name_field or "auto",  # type: ignore[arg-type]
+            cache_bytes=cache_bytes,
         )
     if input_type == "qptiff_he":
         if channel_name_field is not None:
             raise ValueError("channel_name_field is only valid for qptiff_fusion input")
-        return AkoyaHEQPTiffReader(input_path, series=series)
+        return AkoyaHEQPTiffReader(input_path, series=series, cache_bytes=cache_bytes)
     if input_type == "svs":
         if channel_name_field is not None:
             raise ValueError("channel_name_field is only valid for qptiff_fusion input")
-        return AperioSVSReader(input_path, series=series)
+        return AperioSVSReader(input_path, series=series, cache_bytes=cache_bytes)
     if input_type == "scn_he":
         if channel_name_field is not None:
             raise ValueError("channel_name_field is only valid for qptiff_fusion input")
-        return LeicaSCNHEReader(input_path, series=series)
+        return LeicaSCNHEReader(input_path, series=series, cache_bytes=cache_bytes)
     if input_type == "ome_tiff":
         if channel_name_field is not None:
             raise ValueError("channel_name_field is only valid for qptiff_fusion input")
-        return (OMETiffLabelReader if image_type == "label" else OMETiffReader)(input_path, series=series, z=z, t=t)
+        return (OMETiffLabelReader if image_type == "label" else OMETiffReader)(
+            input_path, series=series, z=z, t=t, cache_bytes=cache_bytes)
     if input_type == "indica_mif":
         if channel_name_field is not None:
             raise ValueError("channel_name_field is only valid for qptiff_fusion input")
-        return IndicaMIFTiffReader(input_path, series=series)
+        return IndicaMIFTiffReader(input_path, series=series, cache_bytes=cache_bytes)
     raise ValueError(f"Unsupported input_type {input_type!r}")

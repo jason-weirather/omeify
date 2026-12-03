@@ -400,8 +400,8 @@ def frame_readers(
     frames: Sequence[tifffile.TiffPage | tifffile.TiffFrame],
 ) -> Sequence[TiffPlaneReader]:
     from .._reader_sequence import ReaderSequence
-    from ..read_cache import ReadCache
-    lock, cache = threading.RLock(), ReadCache()
+    from ..read_cache import STREAMING_CACHE_BYTES, ReadCache
+    lock, cache = threading.RLock(), ReadCache(STREAMING_CACHE_BYTES)
     return ReaderSequence(len(frames), lambda i: TiffPlaneReader(
         frames[i].aspage(), lock=lock, cache=cache))
 

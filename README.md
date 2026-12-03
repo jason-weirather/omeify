@@ -467,6 +467,13 @@ regional image providers. Images describe their channels, shape, dtype, pixel
 size, and pyramid levels; readers return only requested regions rather than
 implicitly materializing whole slides.
 
+File-reader caches default to **512 MiB per source session**, filled on demand
+and shared across its channels, levels and plane views. Set `cache_bytes=` on
+the reader or `open_dataset()` to choose a different allowance, including `0`
+to disable retention. Independent readers each have their own budget; this is
+not a total RAM limit. See [reader cache budgets](docs/image_sources.md#reader-cache-budgets)
+for TIFF/Zarr allocation and parallel-worker examples.
+
 ### Write an image, then read a region
 
 This example creates a synthetic multiplex image, saves a calibrated OME-TIFF,

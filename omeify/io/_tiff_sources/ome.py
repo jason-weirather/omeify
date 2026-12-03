@@ -17,6 +17,7 @@ from ..dataset_metadata import AxisInfo, DatasetLevel, selected_index
 from ..tiff import TiffPlaneReader
 from .ome_index import OMEPlaneIndex
 from ..pixel_size import PixelSize, consistent_tiff_resolution_pixel_size, pixel_size_from_xy_units
+from ..read_cache import DEFAULT_CACHE_BYTES
 from .base import TiffSource
 
 LOGGER = logging.getLogger(__name__)
@@ -28,7 +29,7 @@ class OMESource(TiffSource):
     def __init__(
         self, path: str | Path, *, series: int = 0, labels: bool = False,
         background_label: int = 0, z=None, t=None,
-        cache_bytes=64 * 1024 * 1024, _allow_default_selection=False,
+        cache_bytes=DEFAULT_CACHE_BYTES, _allow_default_selection=False,
     ) -> None:
         super().__init__(path, series=series, cache_bytes=cache_bytes)
         self._labels = labels

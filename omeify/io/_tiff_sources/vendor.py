@@ -30,6 +30,7 @@ from ..pixel_size import (
     PixelSize,
     consistent_tiff_resolution_pixel_size,
 )
+from ..read_cache import DEFAULT_CACHE_BYTES
 
 LOGGER = logging.getLogger(__name__)
 
@@ -65,8 +66,9 @@ class VendorSource(TiffSource):
         self, path: str | Path, *, profile: SourceProfile,
         description: str, series: int = 0, pixel_size: PixelSize | None = None,
         channel_name_field: ChannelNameField = "name",
+        cache_bytes: int = DEFAULT_CACHE_BYTES,
     ) -> None:
-        super().__init__(path, series=series)
+        super().__init__(path, series=series, cache_bytes=cache_bytes)
         if channel_name_field not in {"name", "biomarker", "auto"}:
             raise ValueError("channel_name_field must be 'name', 'biomarker', or 'auto'")
         if pixel_size is not None and not isinstance(pixel_size, PixelSize):

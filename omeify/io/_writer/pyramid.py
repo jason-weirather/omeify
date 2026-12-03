@@ -376,10 +376,10 @@ def page_readers(
     plane_count: int,
 ) -> Sequence[TiffPlaneReader]:
     from .._reader_sequence import ReaderSequence
-    from ..read_cache import ReadCache
+    from ..read_cache import STREAMING_CACHE_BYTES, ReadCache
     if len(tiff.pages) != plane_count:
         raise ValueError(f"Temporary level has {len(tiff.pages)} pages; expected {plane_count}")
-    lock, cache = threading.RLock(), ReadCache()
+    lock, cache = threading.RLock(), ReadCache(STREAMING_CACHE_BYTES)
     return ReaderSequence(plane_count, lambda i: TiffPlaneReader(
         tiff.pages[i].aspage(), lock=lock, cache=cache))
 

@@ -16,14 +16,15 @@ from ..image_metadata import ImageLevel, ImageMetadata, integer
 from ..image_source import ImageSource
 from ..pixel_size import PixelSize, consistent_tiff_resolution_pixel_size
 from ..tiff import TiffPlaneReader, validate_rgb_page
-from ..read_cache import ReadCache
+from ..read_cache import DEFAULT_CACHE_BYTES, ReadCache
 
 
 LOGGER = logging.getLogger(__name__)
 
 
 class TiffSource(ImageSource):
-    def __init__(self, path: str | Path, *, series: int = 0, cache_bytes: int = 64 * 1024 * 1024) -> None:
+    def __init__(self, path: str | Path, *, series: int = 0,
+                 cache_bytes: int = DEFAULT_CACHE_BYTES) -> None:
         super().__init__()
         self.path = Path(path)
         self.series_index = integer(series, "series")

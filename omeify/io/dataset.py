@@ -21,6 +21,7 @@ from .dataset_source import check_dataset_source, validate_dataset_levels
 from .image_metadata import integer
 from .image_source import ImageSource
 from .prefetch import PlaneRequest, PrefetchPolicy, PrefetchQueue
+from .read_cache import DEFAULT_CACHE_BYTES
 
 
 @dataclass(frozen=True, slots=True)
@@ -583,7 +584,7 @@ class ImageDataset:
 
 
 def open_dataset(path, *, input_type, series=0, group="", image_type=None,
-                 intrinsic_only=False, storage_options=None, cache_bytes=64*1024*1024):
+                 intrinsic_only=False, storage_options=None, cache_bytes=DEFAULT_CACHE_BYTES):
     """Construct an unopened OME source session without requiring a Z/T selection."""
     if input_type == "ome_zarr":
         from .ome_zarr.reader import ZarrSource

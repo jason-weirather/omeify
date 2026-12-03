@@ -46,6 +46,37 @@ The full suite exercises those separately with small deterministic fixtures.
 `ruff check .` runs the complete configured style check; the narrower command
 above checks fatal problems without making unrelated formatting debt a release gate.
 
+## Read-cache benchmark
+
+`examples/benchmark_read_cache.py` compares explicit 64, 256 and 512 MiB source
+budgets using actual regional reads. From an installed checkout on Linux/macOS:
+
+```bash
+python examples/benchmark_read_cache.py --output cache-benchmark.json
+```
+
+It generates deterministic compressed RGB and 30-channel float32 fixtures,
+runs each workload in a fresh process three times, rotates budget order, and
+warms the operating system's encoded file cache before each trial. Fixtures are
+created in a temporary directory and removed afterward. Allow roughly 1 GiB of
+disk space for fixtures and about 1 GiB of process RAM. `--data-dir PATH` keeps
+the fixtures for another run; `--repeats N` changes repetition count.
+
+The traces include one-pass RGB/multichannel scans, repeated 144 MiB RGB views,
+120/128 MiB multichannel locality, a 480 MiB overlapping TIFF working set, and
+120/360/480 MiB Zarr working sets. Zarr's decoded tier is 48/192/384 MiB for the
+three aggregate budgets, so even the largest budget cannot retain the last set.
+These are synthetic I/O microbenchmarks, not estimates of Twhy rendering,
+segmentation, registration, network latency or full-pipeline speedups.
+
+JSON records individual timings, hit/load/eviction counters, retained payloads,
+whole-process peak RSS, fixture sizes, dependency versions and returned-pixel
+checksums. Read time sums the regional calls and includes initial decodes;
+fixture construction, file opening and pixel hashing are excluded. Every
+returned array is hashed and checked for equal output across budgets. The
+benchmark is manual, not a timing-sensitive unit-test gate. Evaluate both
+avoided decoding and memory cost before changing the default.
+
 ## Required test environments
 
 Run both TIFF and Zarr tests in **Python 3.11**, not just a syntax parser configured

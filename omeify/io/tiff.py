@@ -6,7 +6,7 @@ from typing import Protocol, runtime_checkable
 
 import numpy as np
 
-from .read_cache import CacheNamespace, ReadCache
+from .read_cache import DEFAULT_CACHE_BYTES, CacheNamespace, ReadCache
 import tifffile
 
 
@@ -58,7 +58,7 @@ class PlaneReader(Protocol):
 class TiffPlaneReader:
     """Random-access reader for one grayscale or interleaved RGB TIFF page.
 
-    Only intersecting tiles or strips are decoded. A small LRU cache prevents
+    Only intersecting tiles or strips are decoded. A bounded LRU cache prevents
     repeated decoding when the requested output tile grid does not exactly
     match the source grid.
     """
@@ -68,7 +68,7 @@ class TiffPlaneReader:
         page: tifffile.TiffPage,
         *,
         lock: threading.RLock | None = None,
-        cache_mib: int = 64,
+        cache_mib: int = DEFAULT_CACHE_BYTES // (1024 * 1024),
         cache: ReadCache | None = None,
     ) -> None:
         self.samples_per_pixel = int(page.samplesperpixel)

@@ -13,7 +13,7 @@ import numpy as np
 from ..base import Image, LabelImage
 from ..image_metadata import integer
 from ..image_source import ImageSource
-from ..read_cache import ReadCache
+from ..read_cache import DEFAULT_CACHE_BYTES, ReadCache
 from ..dataset_metadata import selected_index
 from .metadata import ArrayInfo, ome_attributes, parse_image, relative_path
 from .store import is_remote, location, read_store
@@ -111,7 +111,7 @@ class ZarrSource(ImageSource):
 
     def __init__(self, path: str | Path, *, series=0, group="", z=None, t=None,
                  image_type=None, intrinsic_only=False, storage_options=None,
-                 cache_bytes=64 * 1024 * 1024, _allow_default_selection=False):
+                 cache_bytes=DEFAULT_CACHE_BYTES, _allow_default_selection=False):
         super().__init__()
         self.path = location(path)
         self.series_index = integer(series, "series")
@@ -329,7 +329,7 @@ class OMEZarrReader(PlaneReaderMixin, Image):
 
     def __init__(self, path: str | Path, *, series=0, group="", z=None, t=None,
                  image_type=None, intrinsic_only=False, storage_options=None,
-                 cache_bytes=64 * 1024 * 1024):
+                 cache_bytes=DEFAULT_CACHE_BYTES):
         super().__init__(ZarrSource(
             path, series=series, group=group, z=z, t=t, image_type=image_type,
             intrinsic_only=intrinsic_only, storage_options=storage_options, cache_bytes=cache_bytes,
