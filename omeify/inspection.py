@@ -18,7 +18,7 @@ from omeify.terminal import escape_terminal
 from omeify.utils.miti_header_validator import validate_miti_ome_tiff_header
 
 _INSPECTION_SCHEMA_RESOURCE = "omeify.schemas/tiff_inspection.schema.json"
-_INSPECTION_SCHEMA_VERSION = "3.0"
+_INSPECTION_SCHEMA_VERSION = "4.0"
 _DEFAULT_DETAIL = 1
 _DEFAULT_MAX_TEXT_LENGTH = 240
 _MAX_XML_CHILDREN = 100
@@ -546,6 +546,7 @@ def _level_summary(
 def _series_summary(
     series: tifffile.TiffPageSeries,
     *,
+    tiff: tifffile.TiffFile,
     series_index: int,
     detail: int,
     max_text_length: int | None,
@@ -602,6 +603,8 @@ def _series_summary(
     if ome_image is not None and ome_image.get("name"):
         series_name = str(ome_image["name"])
 
+    from omeify._pyramid_inspection import inspect_tiff_pyramid
+
     return {
         "index": int(series_index),
         "name": series_name,
@@ -618,6 +621,9 @@ def _series_summary(
             ome_image.get("physical_size") if ome_image is not None else None
         ),
         "tiff_resolution_pixel_size": tiff_resolution_pixel_size,
+        "pyramid": inspect_tiff_pyramid(
+            tiff, series_index=series_index, stored_level_count=len(levels),
+        ),
         "levels": rendered_levels,
     }
 
@@ -644,7 +650,7 @@ def _format_name(tiff: tifffile.TiffFile, flags: list[str]) -> str:
 @dataclass
 class _TreeNode:
     label: str
-    children: list["_TreeNode"] = field(default_factory=list)
+    children: list[_TreeNode] = field(default_factory=list)
 
 
 def _human_bytes(size: int | None) -> str:
@@ -772,12 +778,51 @@ def _calibration_tree(check: dict[str, Any], *, detail: int) -> _TreeNode:
     return root
 
 
+def _pyramid_tree(check: dict[str, Any]) -> _TreeNode:
+    """Render the same structured assessment at every inspection detail level."""
+    status = check["status"].upper().replace("_", " ")
+    usable = check["usable_level_count"]
+    count = "not assessed" if usable is None else str(usable)
+    root = _TreeNode(
+        f"Pyramid geometry: {status}; {check['stored_level_count']} stored level(s), "
+        f"{count} usable level(s)"
+    )
+    actions = {
+        "none": "Normal reads retain the usable levels listed in this assessment.",
+        "native_only": "Normal reads warn and use native level 0 only. Reduced levels "
+                       "are excluded; rebuild from native pixels with omeify convert.",
+        "error": "Normal reads fail metadata validation; no safe fallback is established.",
+        "not_assessed": "No reader usability decision was made for this source profile.",
+    }
+    root.children.append(_TreeNode(actions[check["action"]]))
+    if check["status"] == "unknown":
+        root.children.append(_TreeNode(
+            "Unknown sampling or alignment phase remains unknown; dimensions do not "
+            "establish an exact coordinate transform."
+        ))
+    for issue in check["issues"]:
+        level = "" if issue["level"] is None else f"Level {issue['level']}: "
+        node = _TreeNode(f"{level}{issue['message']} [{issue['code']}]")
+        evidence = []
+        if issue.get("base_shape_yx") is not None:
+            evidence.append(f"native YX={tuple(issue['base_shape_yx'])}")
+        if issue.get("shape_yx") is not None:
+            evidence.append(f"level YX={tuple(issue['shape_yx'])}")
+        if issue.get("declared_downsample_yx") is not None:
+            factors = ", ".join(f"{value:.9g}" for value in issue["declared_downsample_yx"])
+            evidence.append(f"declared native sampling step YX=({factors})")
+        if evidence:
+            node.children.append(_TreeNode("; ".join(evidence)))
+        root.children.append(node)
+    return root
+
+
 class TiffInspector:
     """Build a schema-backed, tree-like summary of any TIFF readable by tifffile.
 
     Detail levels are cumulative:
 
-    * 0: file and series summaries
+    * 0: file and series summaries, including pyramid usability findings
     * 1: pyramid levels and OME image/channel metadata
     * 2: TIFF pages and frames
     * 3: TIFF tags plus parsed XML/plain-text descriptions
@@ -875,6 +920,7 @@ class TiffInspector:
         series = [
             _series_summary(
                 item,
+                tiff=tiff,
                 series_index=index,
                 detail=self.detail,
                 max_text_length=self.max_text_length,
@@ -1047,13 +1093,18 @@ class TiffInspector:
 
             calibration = report["calibration"]["series"][series["index"]]
             series_node.children.append(_calibration_tree(calibration, detail=self.detail))
+            series_node.children.append(_pyramid_tree(series["pyramid"]))
 
             if self.detail >= 1:
                 for level in series["levels"]:
+                    excluded = (
+                        "; excluded from normal reads"
+                        if level["index"] in series["pyramid"]["rejected_level_indices"] else ""
+                    )
                     level_node = _TreeNode(
                         f"Level {level['index']}: {level['axes']} {level['dtype']} "
                         f"({_format_shape(level['shape'])}), "
-                        f"{level['page_count']} page/frame entries"
+                        f"{level['page_count']} page/frame entries{excluded}"
                     )
                     if self.detail >= 2:
                         for page in level["pages"]:

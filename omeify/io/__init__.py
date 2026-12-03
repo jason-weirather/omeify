@@ -7,6 +7,7 @@ from .channel import Channel
 from .image_metadata import ImageLevel, ImageMetadata
 from .image_source import ImageSource
 from .pixel_size import PixelSize
+from .pyramid import PyramidWarning
 from .read_cache import DEFAULT_CACHE_BYTES
 from .vendor_tiff_readers import (
     AkoyaFusionQPTiffReader,
@@ -44,6 +45,7 @@ __all__ = [
     "OMETiffReader",
     "OMETiffWriter",
     "PixelSize",
+    "PyramidWarning",
     "RGBImage",
     "TemporaryOMETiffWriter",
 ]

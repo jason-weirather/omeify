@@ -266,5 +266,8 @@ class ImageMetadata:
     def level(self, index: int) -> ImageLevel:
         index = integer(index, "level")
         if index >= len(self.levels):
-            raise IndexError(f"Pyramid level {index} does not exist ({len(self.levels)} levels)")
+            raise IndexError(
+                f"Pyramid level {index} is unavailable ({len(self.levels)} usable levels); "
+                "inspect the source for its stored pyramid and any rejected levels"
+            )
         return self.levels[index]

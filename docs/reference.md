@@ -883,6 +883,36 @@ Metadata-only OME Images do not occupy TIFF-series positions; `series_names` fol
 order. Reader-owned opens do not follow external OME companion-file references. Inspection also
 reports the bundled MITI-header assessment and additional OME metadata outside omeify's minimized vocabulary.
 
+#### Stored and usable pyramid levels
+
+Inspection describes the levels stored in the file, including reduced levels that
+ordinary readers reject. A successful inspection can therefore report a broken
+pyramid. It does not silently replace the stored description with the reader's
+fallback view, and a pyramid finding alone does not make `inspect` exit with an
+error.
+
+Each series includes a structured pyramid assessment in JSON and a short summary
+in text, including at detail 0. It reports the number of stored levels, the levels
+usable by normal reads, the reasons for any rejection, and the resulting reader
+action. At detail 1 and above, the usual level listings retain the original stored
+indices, dimensions and storage metadata.
+
+A reduced level whose calibration contradicts its full-image pyramid geometry is
+unsafe for physical-coordinate use. If native-resolution pixels and their mapping
+are independently valid, ordinary readers warn and expose only level zero. An
+explicit request for an excluded reduced level fails: native pixels cannot be
+silently returned in place of a differently sized coordinate grid. The stored
+pyramid remains unchanged. `omeify convert` can build a replacement pyramid from
+native pixels; no separate repair operation is required.
+
+Missing calibration and contradictory calibration are different findings. A
+nonpyramidal image is valid and does not need a missing-pyramid warning. Unknown
+sampling or alignment phase remains unknown unless supported metadata or the
+existing exact SubIFD inference establishes it. Rounded dimension ratios are
+useful for detecting impossible declared geometry; they are not exact sampling
+transforms. Metadata checks do not verify every compressed pixel block or certify
+microscope calibration accuracy.
+
 #### Deterministic calibration agreement
 
 Every inspection, including detail 0, compares **full-resolution

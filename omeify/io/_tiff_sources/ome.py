@@ -88,15 +88,16 @@ class OMESource(TiffSource):
             )
 
         if x is not None or y is not None:
-            LOGGER.warning(
-                "OME-TIFF contains incomplete PhysicalSizeX/PhysicalSizeY metadata; "
-                "TIFF resolution fallback will not be used. Supply an explicit pixel-size "
-                "override for conversion."
-            )
+            if not self._diagnostic:
+                LOGGER.warning(
+                    "OME-TIFF contains incomplete PhysicalSizeX/PhysicalSizeY metadata; "
+                    "TIFF resolution fallback will not be used. Supply an explicit pixel-size "
+                    "override for conversion."
+                )
             return None
 
         fallback = consistent_tiff_resolution_pixel_size(self._level_pages(0))
-        if fallback is not None:
+        if fallback is not None and not self._diagnostic:
             LOGGER.warning(
                 "OME-TIFF does not provide PhysicalSizeX/PhysicalSizeY metadata; "
                 "using TIFF XResolution/YResolution/ResolutionUnit tags (%s).",
@@ -170,12 +171,26 @@ class OMESource(TiffSource):
             ) if index and level.downsample_yx is None else level
             for index, level in enumerate(levels)
         )
-        LOGGER.info(
-            "Recovered %d OME SubIFD sampling scales using an exact %dx hierarchy; "
-            "missing spatial offsets remain unknown",
-            sum(a.downsample_yx is None and b.downsample_yx is not None
-                for a, b in zip(levels, resolved, strict=True)), step_y,
-        )
+        # A shared source publishes this grid for every mapped C/Z/T plane.
+        # Independent declarations elsewhere can veto an inferred grid without
+        # making the original, unknown-geometry pixel access unsafe.
+        from .pyramid_planes import validate_ome_level
+        try:
+            for level in resolved[1:]:
+                validate_ome_level(
+                    self, level, base_level=resolved[0], dtype=self.native_levels[0].dtype,
+                    samples_per_pixel=3 if level.axes == "YXS" else 1,
+                    require_reduced_hierarchy=True,
+                )
+        except (ValueError, TypeError, IndexError) as error:
+            return unresolved(f"mapped plane metadata does not support inferred grid: {error}")
+        if not self._diagnostic:
+            LOGGER.info(
+                "Recovered %d OME SubIFD sampling scales using an exact %dx hierarchy; "
+                "missing spatial offsets remain unknown",
+                sum(a.downsample_yx is None and b.downsample_yx is not None
+                    for a, b in zip(levels, resolved, strict=True)), step_y,
+            )
         return resolved
 
     def _describe(self) -> ImageMetadata:
@@ -226,6 +241,7 @@ class OMESource(TiffSource):
         if geometry is None:
             levels = self._infer_subifd_sampling(levels)
         levels = calibrated_levels(levels, geometry)
+        levels = self._assess_levels(levels)
         profile = pages[0].iccprofile if kind == "rgb" else None
         return ImageMetadata(
             axes=axes, shape=levels[0].shape, dtype=native.dtype, image_type=kind,
@@ -316,6 +332,13 @@ class OMESource(TiffSource):
     def _level_pages(self, level):
         return self._pages_for(self.z, self.t, level)
 
+    def _validate_level(self, level, *, base, dtype):
+        from .pyramid_planes import validate_ome_level
+        validate_ome_level(
+            self, level, base_level=base, dtype=dtype,
+            samples_per_pixel=3 if base.axes == "YXS" else 1,
+        )
+
     def plane_metadata(self, *, z=None, t=None, level=0):
         self._ensure_open()
         z = selected_index(self._axis_info("Z"), z, name="Z")
@@ -351,6 +374,8 @@ class OMESource(TiffSource):
         return replace(self.metadata, shape=base.shape, pixel_size=base.pixel_size, levels=(base,))
 
     def read_plane_region(self, y0, y1, x0, x1, *, z, t, level, channels, speculative=False):
+        self._ensure_open()
+        self.metadata.level(level)  # Never bypass quarantined levels through dataset reads.
         pages = self._pages_for(z, t, level)
         values = []
         for c in channels:

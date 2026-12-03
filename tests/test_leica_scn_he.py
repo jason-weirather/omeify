@@ -10,7 +10,9 @@ from click.testing import CliRunner
 
 from omeify import LeicaSCNHEReader, OMETiffReader, convert
 from omeify.cli import main
+from omeify.io import PyramidWarning
 from omeify.io.source_reader import source_reader
+from omeify.io.tiff import TiffPlaneReader
 
 _NS = "http://www.leica-microsystems.com/scn/2010/10/01"
 
@@ -234,12 +236,41 @@ def test_scn_cli_default_and_crop_routing(tmp_path):
         assert image.shape == (96, 80, 3)
 
 
-def test_scn_rejects_unsupported_photometric_in_reduced_level(tmp_path):
+def test_scn_quarantines_unsupported_photometric_in_reduced_level(tmp_path, monkeypatch):
     source = tmp_path / "bad-photometric.scn"
-    _source(source, jpeg=False)
+    _, detail = _source(source, jpeg=False)
     with tifffile.TiffFile(source, mode="r+") as tiff:
         # YCbCr tags WITHOUT JPEG are not three decoded RGB samples.
         tiff.pages[4].tags["PhotometricInterpretation"].overwrite(6)
-    with pytest.raises(ValueError, match="Unsupported RGB photometric.*level 1"):
-        with LeicaSCNHEReader(source, series=1):
-            pass
+        rejected_offset = tiff.pages[4].offset
+    original = source.read_bytes()
+    decoded_offsets = []
+    decode = TiffPlaneReader._decode_segment
+
+    def decode_usable(plane, *args, **kwargs):
+        if Path(plane.filehandle.path) == source:
+            assert plane.page.offset != rejected_offset, "Rejected color pixels must not be decoded"
+            decoded_offsets.append(plane.page.offset)
+        return decode(plane, *args, **kwargs)
+
+    monkeypatch.setattr(TiffPlaneReader, "_decode_segment", decode_usable)
+    with (
+        pytest.warns(PyramidWarning, match="Unsupported RGB photometric.*level 1"),
+        LeicaSCNHEReader(source, series=1) as image,
+    ):
+        assert not decoded_offsets
+        assert len(image.levels) == 1
+        assert image.origin_yx == (12.8, 6.55)
+        np.testing.assert_array_equal(image.asarray(), detail)
+        with pytest.raises(IndexError, match="[Ll]evel"):
+            image.asarray(level=1)
+    assert decoded_offsets
+    output = tmp_path / "rebuilt.ome.tif"
+    with pytest.warns(PyramidWarning, match="Unsupported RGB photometric.*level 1"):
+        convert(source, output, input_type="scn_he", series=1, compression="Deflate",
+                pyramid_levels=1, tile_size=32, max_workers=1, cache_directory=tmp_path)
+    with OMETiffReader(output) as rebuilt:
+        assert len(rebuilt.levels) == 2
+        assert rebuilt.origin_yx == (12.8, 6.55)
+        np.testing.assert_array_equal(rebuilt.asarray(), detail)
+    assert source.read_bytes() == original

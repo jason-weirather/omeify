@@ -396,6 +396,11 @@ print(level.shape, level.axes, level.spatial_shape)
 print(level.pixel_size, level.downsample_yx)
 ```
 
+`image.levels` lists **usable resolutions**, including native level zero. It is
+not an inventory of every directory stored in a TIFF. Usable pixel access does
+not require all physical calibration or coordinate mappings to be known: unknown
+sampling remains `None`. Code requiring a known transform must check those fields.
+
 `ImageLevel` contains sampling information. A 5-by-7 raster reduced 2x has
 shape 3-by-4 and still has a 2x sampling step: a rounded shape ratio is **not**
 that sampling step. Reader-declared physical calibration takes precedence.
@@ -405,9 +410,10 @@ independent pixel sizes, the OME reader can recover a scale from the actual
 per-channel `SubIFDs` (tag 330) pointers, not from a collection of similarly
 sized TIFF images. Every reduced page must carry the reduced-image flag; the
 full pyramid must have an **exact** constant isotropic integer reduction in X/Y
-at every level. Any conflicting TIFF pixel-size/scale declaration blocks
-recovery for the whole pyramid. Rounded/odd-size reductions, incomplete SubIFD
-links, and ambiguous layouts keep their unknown scales. The conservative rule
+at every level. Contradictory TIFF pixel-size/scale declarations cause the
+native-only fallback described below. Rounded/odd-size reductions and missing
+reduced-image flags can keep otherwise usable levels' scales unknown. A malformed
+per-plane SubIFD link is an unsafe reduced level, not missing calibration. The conservative rule
 is intentionally narrower than the range of legal OME-TIFF pyramids.
 
 For recovered levels, `downsample_yx` and the physical `pixel_size` (when the
@@ -416,12 +422,64 @@ hierarchy does not prove the subpixel phase or pixel-edge offset. A renderer
 requiring known, common-origin edges must not treat `None` as zero. No pixels
 are decoded to recover metadata, and no source TIFF is changed. This reader
 fallback does not relax Omeify's writer/verification profile or override a
-linked, explicit Omeify geometry annotation. Other TIFF/vendor readers retain
-their existing behavior. Missing TIFF calibration is DEBUG-only during ordinary
+linked, explicit Omeify geometry annotation. Other TIFF/vendor readers do not use
+this structural inference. Missing TIFF calibration is DEBUG-only during ordinary
 opens; recovered OME levels are logged at INFO.
 
-Metadata-only file open validates all advertised levels, without decoding
-pixels. Source levels describe one observation, not different microscope exposures.
+### Unsafe TIFF pyramids
+
+Metadata-only file open validates the native level independently, then checks
+the reduced hierarchy. A reduced level's declared sampling must be compatible
+with its full-field raster extent, allowing one reduced pixel of floor/ceiling
+rounding per axis and TIFF calibration precision. A shrinking axis with a unit
+sampling step is contradictory even for tiny rasters. These checks detect copied
+native-resolution tags without deriving a replacement transform from shape ratios.
+The full-field check applies to TIFF reduced hierarchies, not general array or
+NGFF grids whose explicitly declared transforms can describe cropped fields.
+
+If reduced calibration, plane layout, dtype, or sample organization is unsafe but
+native metadata validates, the reader emits **`omeify.io.PyramidWarning`** and
+exposes only native level zero. All reduced levels in that hierarchy are excluded;
+there is no selective renumbering or guessed substitute. The warning names the
+source, affected levels, reason, and fallback. It is emitted once when a source
+session opens, not for every region, channel, or borrowed plane. Python's standard
+warning filters apply. Ordinary CLI commands show it without requiring `-v`.
+
+This policy covers the shared TIFF Image, Dataset, intensity, RGB, label, and vendor
+reading paths. OME mapped plane headers are checked across Z/T before publishing
+the shared level inventory, so a bad reduced level on a different plane cannot
+bypass the assessment. Metadata-only views inherit the usable inventory. Vendor
+formats whose XML-to-IFD mapping cannot be established still raise an error.
+
+An explicit unavailable `level=` or `native_level=` request raises an error. Its
+coordinates are never silently interpreted at another resolution. Invalid native
+metadata, ambiguous native plane mapping, malformed authoritative geometry records,
+and pixel-decoding errors remain errors. Validation here checks headers; it does
+not certify every compressed pixel payload. No pyramid is generated on open and no
+source file is modified. Native reads retain their usual bounded regional decoding.
+A genuinely nonpyramidal source causes no pyramid warning.
+
+`omeify inspect` reports the **stored** levels and their safety assessment, including
+the native-only fallback, without emitting the ordinary reader warning or hiding
+the rejected levels. Rebuild an output explicitly from native pixels with `convert`:
+
+```bash
+omeify convert input.ome.tif --type ome_tiff --compression Deflate -o rebuilt.ome.tif
+```
+
+Conversion constructs a fresh pyramid through the existing writer. Deflate avoids
+lossy JPEG encoding; normal RGB color-management rules still apply. There is no
+separate repair command. For strict pipelines that should stop at a fallback,
+use Python's standard warning filter rather than a second reader policy API:
+
+```python
+import warnings
+from omeify.io import PyramidWarning
+
+warnings.simplefilter("error", PyramidWarning)
+```
+
+Source levels describe one observation, not different microscope exposures.
 
 `level_arrays=` and `levels=` on array construction describe existing multiscale
 arrays; no hidden pyramid is generated. File `.native_axes`/`.native_shape`

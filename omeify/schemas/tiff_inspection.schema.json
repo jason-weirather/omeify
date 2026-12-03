@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/jason-weirather/omeify/schemas/tiff_inspection.schema.json",
   "title": "omeify TIFF inspection report",
-  "description": "Current diagnostic TIFF/OME inspection report with deterministic calibration checks. Inspection supports layouts beyond the writer contract and is not deidentification.",
+  "description": "Diagnostic TIFF/OME inspection report with stored-versus-usable pyramid levels and deterministic calibration checks. Inspection supports layouts beyond the reader/writer contracts and is not deidentification.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -20,7 +20,7 @@
       "const": "omeify.schemas/tiff_inspection.schema.json"
     },
     "schema_version": {
-      "const": "3.0"
+      "const": "4.0"
     },
     "detail": {
       "type": "integer",
@@ -767,6 +767,63 @@
         }
       }
     },
+    "pyramidIssue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "level", "message"],
+      "properties": {
+        "code": {"type": "string", "minLength": 1},
+        "level": {"type": ["integer", "null"], "minimum": 0},
+        "message": {"type": "string", "minLength": 1},
+        "base_shape_yx": {"$ref": "#/$defs/nullableShapeYX"},
+        "shape_yx": {"$ref": "#/$defs/nullableShapeYX"},
+        "declared_downsample_yx": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "array", "minItems": 2, "maxItems": 2,
+              "items": {"type": "number", "exclusiveMinimum": 0}
+            }
+          ]
+        }
+      }
+    },
+    "nullableShapeYX": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "array", "minItems": 2, "maxItems": 2,
+          "items": {"type": "integer", "minimum": 1}
+        }
+      ]
+    },
+    "pyramidAssessment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status", "stored_level_count", "usable_level_count", "usable_level_indices",
+        "rejected_level_indices", "action", "issues"
+      ],
+      "properties": {
+        "status": {
+          "enum": ["not_pyramidal", "consistent", "unknown", "unsafe", "not_assessed"]
+        },
+        "stored_level_count": {"type": "integer", "minimum": 1},
+        "usable_level_count": {"type": ["integer", "null"], "minimum": 0},
+        "usable_level_indices": {
+          "type": "array", "uniqueItems": true,
+          "items": {"type": "integer", "minimum": 0}
+        },
+        "rejected_level_indices": {
+          "type": "array", "uniqueItems": true,
+          "items": {"type": "integer", "minimum": 0}
+        },
+        "action": {"enum": ["none", "native_only", "error", "not_assessed"]},
+        "issues": {
+          "type": "array", "items": {"$ref": "#/$defs/pyramidIssue"}
+        }
+      }
+    },
     "series": {
       "type": "object",
       "additionalProperties": false,
@@ -784,6 +841,7 @@
         "channel_names",
         "physical_size",
         "tiff_resolution_pixel_size",
+        "pyramid",
         "levels"
       ],
       "properties": {
@@ -844,6 +902,9 @@
               "$ref": "#/$defs/physicalSize"
             }
           ]
+        },
+        "pyramid": {
+          "$ref": "#/$defs/pyramidAssessment"
         },
         "levels": {
           "type": "array",

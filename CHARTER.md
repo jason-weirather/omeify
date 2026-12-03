@@ -84,9 +84,11 @@ multi-Z physical-size checklist.
    When an ordinal-only Z interpretation is explicitly authorized, preserve
    indices without pretending physical spacing or acquisition intent is known.
    Rounded raster dimensions do not establish a sampling transform. Dataset
-   `native_level` indexes stored resolutions; Image `level` indexes that 2D
+   `native_level` indexes usable native resolutions; Image `level` indexes that 2D
    observation's compatible pyramid. A Z-reduced coarse slice must never silently
-   stand in for the exact optical section. Metadata-only views preserve compatible
+   stand in for the exact optical section. Unsafe reduced TIFF levels are excluded
+   with a warning when native data remains usable; inspection retains the stored
+   hierarchy and its diagnostics. Metadata-only views preserve compatible
    resolutions and pixels.
 
 6. **Rebuild metadata deliberately.** Generate a constrained, validated output

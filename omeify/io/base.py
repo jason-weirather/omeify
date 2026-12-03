@@ -76,7 +76,11 @@ class Image:
 
     @property
     def levels(self) -> tuple[ImageLevel, ...]:
-        """Backend-neutral resolution descriptors, including level zero."""
+        """Usable resolutions, including native level zero, not a raw storage inventory.
+
+        Unknown sampling remains None. Contradictory TIFF reduced levels are
+        excluded with a PyramidWarning; inspect() retains their diagnostics.
+        """
         return self._metadata.levels
 
     @property

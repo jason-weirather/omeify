@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections import OrderedDict
+import warnings
 from abc import abstractmethod
+from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
@@ -15,9 +16,15 @@ from omeify.inspection import TiffInspector
 from ..image_metadata import ImageLevel, ImageMetadata, integer
 from ..image_source import ImageSource
 from ..pixel_size import PixelSize, consistent_tiff_resolution_pixel_size
-from ..tiff import TiffPlaneReader, validate_rgb_page
+from ..pyramid import (
+    PyramidAssessment,
+    PyramidIssue,
+    PyramidWarning,
+    assess_levels,
+    level_geometry_issue,
+)
 from ..read_cache import DEFAULT_CACHE_BYTES, ReadCache
-
+from ..tiff import TiffPlaneReader, validate_rgb_page
 
 LOGGER = logging.getLogger(__name__)
 
@@ -34,6 +41,9 @@ class TiffSource(ImageSource):
         self._planes: OrderedDict[tuple, TiffPlaneReader] = OrderedDict()
         self._block_cache = ReadCache(cache_bytes)
         self._read_lock = threading.RLock()
+        self._pyramid_assessment: PyramidAssessment | None = None
+        self._pyramid_issues: tuple[PyramidIssue, ...] = ()
+        self._diagnostic = False
 
     @property
     def backing_paths(self) -> tuple[Path, ...]:
@@ -41,6 +51,7 @@ class TiffSource(ImageSource):
 
     @property
     def native_levels(self) -> tuple[tifffile.TiffPageSeries, ...]:
+        """Stored levels, including rejected ones; public metadata lists usable levels."""
         if self._series is None:
             raise RuntimeError("TIFF source is not open")
         return tuple(self._series.levels) or (self._series,)
@@ -56,6 +67,19 @@ class TiffSource(ImageSource):
         self._tiff = tifffile.TiffFile(self.path, _multifile=False)
         self._load_file(self._tiff)
         self._metadata = self._describe()
+        assessment = self._pyramid_assessment
+        if assessment is not None and assessment.action == "native_only":
+            first = assessment.issues[0].message
+            remaining = len(assessment.issues) - 1
+            more = f" {remaining} additional issue(s) are described by inspect." if remaining else ""
+            warnings.warn(
+                f"TIFF {self.path}, series {self.series_index}: {first}{more} "
+                f"Ignoring all {assessment.stored_level_count - 1} reduced levels; "
+                "only usable native level 0 is exposed. Native metadata passed validation; "
+                "pixels remain read on demand. Use omeify inspect for diagnostics, or "
+                "omeify convert to rebuild a pyramid from native pixels.",
+                PyramidWarning, stacklevel=3,
+            )
 
     def _close(self) -> None:
         self._block_cache.clear()
@@ -66,6 +90,8 @@ class TiffSource(ImageSource):
         self._series = None
         self._inspection = None
         self._metadata = None
+        self._pyramid_assessment = None
+        self._pyramid_issues = ()
 
     def clear_cache(self) -> None:
         self._ensure_open()
@@ -88,51 +114,95 @@ class TiffSource(ImageSource):
         return self.series_names()[self.series_index]
 
     def _level_pages(self, level: int) -> list[tifffile.TiffPage]:
-        return [page.aspage() for page in self.native_levels[level].pages]
+        pages = self.native_levels[level].pages
+        if any(page is None for page in pages):
+            raise ValueError("TIFF level contains missing physical planes")
+        return [page.aspage() for page in pages]
 
     def _levels(
         self, axes: str, channels: int, pixel_size: PixelSize | None,
     ) -> tuple[ImageLevel, ...]:
-        descriptions = []
+        """Validate native data independently, then isolate unsafe reduced levels."""
         base_dtype = np.dtype(self.native_levels[0].dtype).newbyteorder("=")
-        for index, item in enumerate(self.native_levels):
-            pages = self._level_pages(index)
-            if len(pages) != channels:
-                raise ValueError("Pyramid level plane count differs from its logical channels")
-            if np.dtype(item.dtype).newbyteorder("=") != base_dtype:
-                raise TypeError("Pyramid levels must retain the base dtype")
-            layout = dict(zip(str(item.axes), item.shape))
-            if "Y" not in layout or "X" not in layout:
-                raise ValueError("TIFF level has no Y/X geometry")
-            # Channel axis letters may be vendor-defined (I/Q), so check physical planes.
-            height, width = int(layout["Y"]), int(layout["X"])
-            for plane_index, page in enumerate(pages):
-                if axes == "YXS":
-                    validate_rgb_page(
-                        page, context=f"TIFF series {self.series_index}, level {index}, "
-                        f"plane {plane_index}",
-                    )
-                if (int(page.imagelength), int(page.imagewidth)) != (height, width):
-                    raise ValueError("Pyramid channel geometry differs from the advertised raster")
-                if np.dtype(page.dtype).newbyteorder("=") != base_dtype:
-                    raise TypeError("Pyramid channel dtype differs from the base image")
-                if int(page.samplesperpixel) != (3 if axes == "YXS" else 1):
-                    raise ValueError("Pyramid sample organization differs from the base image")
-            shape = ((channels, height, width) if axes == "CYX" else
-                     (height, width, 3) if axes == "YXS" else (height, width))
-            size = pixel_size if index == 0 else consistent_tiff_resolution_pixel_size(pages)
-            if index and size is None:
-                # This generic TIFF layer does not infer scales. The OME reader
-                # may subsequently recognize an exact, linked SubIFD pyramid.
-                LOGGER.debug(
-                    "Pyramid level %s has no independent TIFF physical calibration", index,
+        base = self._describe_level(0, axes, channels, pixel_size, base_dtype)
+        # A broken native plane cannot be salvaged by changing resolutions.
+        self._validate_level(base, base=base, dtype=base_dtype)
+        descriptions = [base]
+        issues = []
+        for index in range(1, len(self.native_levels)):
+            try:
+                level = self._describe_level(index, axes, channels, pixel_size, base_dtype)
+                if any(a > b for a, b in zip(
+                    level.spatial_shape, descriptions[-1].spatial_shape, strict=True,
+                )):
+                    raise ValueError("Pyramid spatial dimensions must not increase")
+                issue = level_geometry_issue(base, level)
+                if issue is not None:
+                    issues.append(issue)
+                else:
+                    self._validate_level(level, base=base, dtype=base_dtype)
+                descriptions.append(level)
+            except (ValueError, TypeError, IndexError) as error:
+                # Only isolated reduced metadata errors are recoverable. Native
+                # mapping errors and all later pixel-decoder errors propagate.
+                issues.append(PyramidIssue(
+                    "invalid_reduced_level", index,
+                    f"Level {index} cannot be used safely: {error}",
+                ))
+        self._pyramid_issues = tuple(issues)
+        levels = (base,) if issues else tuple(descriptions)
+        return self._assess_levels(levels)
+
+    def _describe_level(
+        self, index: int, axes: str, channels: int, pixel_size: PixelSize | None,
+        base_dtype: np.dtype,
+    ) -> ImageLevel:
+        item = self.native_levels[index]
+        pages = self._level_pages(index)
+        if len(pages) != channels:
+            raise ValueError("Pyramid level plane count differs from its logical channels")
+        if np.dtype(item.dtype).newbyteorder("=") != base_dtype:
+            raise TypeError("Pyramid levels must retain the base dtype")
+        layout = dict(zip(str(item.axes), item.shape, strict=True))
+        if "Y" not in layout or "X" not in layout:
+            raise ValueError("TIFF level has no Y/X geometry")
+        # Channel axis letters may be vendor-defined (I/Q), so check physical planes.
+        height, width = int(layout["Y"]), int(layout["X"])
+        for plane_index, page in enumerate(pages):
+            if axes == "YXS":
+                validate_rgb_page(
+                    page, context=f"TIFF series {self.series_index}, level {index}, "
+                    f"plane {plane_index}",
                 )
-            scale = (1., 1.) if index == 0 else None
-            if index and pixel_size is not None and size is not None:
-                a, b = pixel_size.converted_to("µm"), size.converted_to("µm")
-                scale = (b.y / a.y, b.x / a.x)
-            descriptions.append(ImageLevel(index, axes, shape, size, scale))
-        return tuple(descriptions)
+            if (int(page.imagelength), int(page.imagewidth)) != (height, width):
+                raise ValueError("Pyramid channel geometry differs from the advertised raster")
+            if np.dtype(page.dtype).newbyteorder("=") != base_dtype:
+                raise TypeError("Pyramid channel dtype differs from the base image")
+            if int(page.samplesperpixel) != (3 if axes == "YXS" else 1):
+                raise ValueError("Pyramid sample organization differs from the base image")
+        shape = ((channels, height, width) if axes == "CYX" else
+                 (height, width, 3) if axes == "YXS" else (height, width))
+        size = pixel_size if index == 0 else consistent_tiff_resolution_pixel_size(pages)
+        if index and size is None:
+            # Exact linked OME SubIFDs may independently establish missing scales.
+            LOGGER.debug(
+                "Pyramid level %s has no independent TIFF physical calibration", index,
+            )
+        scale = (1., 1.) if index == 0 else None
+        if index and pixel_size is not None and size is not None:
+            a, b = pixel_size.converted_to("µm"), size.converted_to("µm")
+            scale = (b.y / a.y, b.x / a.x)
+        return ImageLevel(index, axes, shape, size, scale)
+
+    def _validate_level(self, level: ImageLevel, *, base: ImageLevel, dtype: np.dtype) -> None:
+        """Validate additional mapped planes for backends supporting Z/T."""
+
+    def _assess_levels(self, levels: tuple[ImageLevel, ...]) -> tuple[ImageLevel, ...]:
+        self._pyramid_assessment = assess_levels(
+            levels, stored_level_count=len(self.native_levels),
+            rejected_issues=self._pyramid_issues,
+        )
+        return levels
 
     def _plane(self, channel: int, level: int) -> TiffPlaneReader:
         key = (channel, level)

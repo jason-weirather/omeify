@@ -74,7 +74,7 @@ References resolve against packaged resources, never by fetching their `$id` URL
 | `crop_report.schema.json` | Crop export, including nested writer reports: `omeify.crop/6` |
 | `rgb_extraction_report.schema.json` | RGB plane reconstruction with explicit conversion policy: `omeify.extract_rgb/1` |
 | `crop_provenance.schema.json` | Embedded crop geometry/provenance: `omeify.crop_provenance/3` |
-| `tiff_inspection.schema.json` | TIFF inspection: `schema_version="3.0"` |
+| `tiff_inspection.schema.json` | TIFF inspection: `schema_version="4.0"` |
 | `zarr_inspection.schema.json` | Zarr inspection, including discovery metadata snapshots: `omeify.zarr_inspect/2` |
 | `zarr_write_report.schema.json` | Zarr single-image/temporary writer: `omeify.zarr_write/1` |
 | `zarr_collection_report.schema.json` | Zarr collection writer report: `omeify.zarr_collection/1` |
@@ -160,14 +160,42 @@ including the ordered logical channel selection and rename mapping.
 Other caller-supplied provenance objects are intentionally not given invented
 biological semantics; they are copied deliberately and need sharing review.
 
-## TIFF inspection report version 3
+## TIFF inspection report version 4
 
-TIFF inspection reports use `schema_version="3.0"`. The optional model response
-member and its schema reference have been removed. File and series structure,
-OME metadata, deterministic calibration results, and warnings retain their
-existing meanings. The current schema validates version 3 reports; older reports
-are not silently rewritten. Inspection remains useful for TIFF layouts outside
-the writer contract. See the [API removal note](reference.md#removed-optional-interpretation-integration).
+TIFF inspection reports use `schema_version="4.0"`. Each series adds a structured
+pyramid assessment describing stored levels, usable levels, diagnostic issues and
+the action ordinary readers take. The original `level_count` and `levels` fields
+continue to describe storage; they include rejected levels and are never replaced
+by the reader's usable-level list. Detail 0 retains the assessment even though it
+omits the expanded level listings.
+
+The assessment is `series[i].pyramid`. Its fields are `status`,
+`stored_level_count`, `usable_level_count`, `usable_level_indices`,
+`rejected_level_indices`, `action` and `issues`. Issue records include `code`,
+`level` and `message`, plus measured `base_shape_yx`, `shape_yx` and
+`declared_downsample_yx` where available. A missing usability decision is `null`,
+not a claim that the file has zero usable levels.
+
+| Status | Meaning |
+|---|---|
+| `not_pyramidal` | The native level is the only stored level; this is valid. |
+| `consistent` | The available pyramid metadata passes the reader's consistency checks. |
+| `unknown` | Level-local reads remain usable, but some sampling or offset information is unknown. |
+| `unsafe` | Contradictory or invalid metadata requires native fallback or a reader error, as specified by `action`. |
+| `not_assessed` | The inspector did not select a supported reader profile; it makes no usability claim. |
+
+The schema validates the report's structure, not the safety of the inspected
+image. `validation_errors()` can return no report errors while the assessment
+identifies a contradictory pyramid. Inspection can describe TIFF layouts outside
+the supported reader contract; incomplete or unsupported assessments do not claim
+reader usability. A readable malformed pyramid is a successful diagnostic result,
+not an automatic CLI failure.
+
+OME metadata, deterministic base-plane calibration results and other warnings
+retain their existing meanings. The optional model-response integration remains
+removed. Current schemas validate version 4 reports; old reports are not silently
+rewritten. See [pyramid diagnostics](reference.md#stored-and-usable-pyramid-levels)
+and the [API removal note](reference.md#removed-optional-interpretation-integration).
 
 ## Inspection report version 2 for Zarr
 

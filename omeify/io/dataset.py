@@ -178,6 +178,7 @@ class ImageDataset:
 
     @property
     def levels(self):
+        """Usable native resolutions; unsafe TIFF reduced levels are excluded."""
         self._ensure_open()
         return self._levels
 

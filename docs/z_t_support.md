@@ -84,11 +84,20 @@ declared units, including standard defaults. They are not silently fitted to a
 regular grid or reinterpreted as intrinsic pixel origins. Duplicate, nonfinite,
 or out-of-range acquisition records fail when that surface is requested.
 
-`dataset.levels` describes native stored levels, with source axes, shapes,
+`dataset.levels` describes **usable native resolutions**, with source axes, shapes,
 calibration and `plane_preserving`. `image.levels` remains the ordinary 2D level
 surface. These two index spaces can differ. The dataset API deliberately uses
 `native_level=` when indexing a stored resolution; `Image.read_region(level=...)`
 continues indexing the selected Image's own **plane-preserving** resolutions.
+
+Contradictory TIFF reduced levels are excluded with a `PyramidWarning`, leaving
+one usable native level when its metadata validates. OME headers are assessed
+across the mapped Z/T planes before exposing this shared inventory. Borrowed planes,
+blocks, views, and prefetch cannot access excluded levels; an explicit unavailable
+`native_level` raises rather than substituting native coordinates. `omeify inspect`
+retains the raw stored hierarchy and explains the fallback. Missing geometry stays
+unknown and does not by itself mean a level is unusable for local pixel reads.
+See [unsafe TIFF pyramids](image_sources.md#unsafe-tiff-pyramids).
 
 `dataset.axes`/`dataset.shape` are **canonical logical block axes**, regardless of
 input format and source axis order:
@@ -106,7 +115,7 @@ logical order; channel subsets change the C extent without moving that axis.
 storage** (including arbitrary TIFF dimension orders and permitted Zarr axis
 permutations). Borrowed metadata/selection views retain the original storage
 identity; their logical `shape` describes the selected view. Source-native level
-descriptors remain available through `dataset.levels`.
+descriptors for usable levels remain available through `dataset.levels`.
 
 OME-TIFF writers use their existing specified T/C/Z plane ordering and per-plane
 XY layout. OME-Zarr stack writers emit canonical *stored* `tczyx` arrays for NGFF

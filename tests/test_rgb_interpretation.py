@@ -8,6 +8,7 @@ import pytest
 import tifffile
 
 from omeify import OMETiffReader, convert
+from omeify.io import PyramidWarning
 from omeify.io.source_reader import source_reader
 from omeify.io.tiff import TiffPlaneReader
 
@@ -35,9 +36,8 @@ def color_source(path: Path, profile: str, *, levels: bool, compression: str | N
 @pytest.mark.parametrize("photometric", [6, 8], ids=["raw-ycbcr", "cielab"])
 @pytest.mark.parametrize("compression", [None, "deflate"])
 @pytest.mark.parametrize("profile", ["ome_tiff", "svs"])
-@pytest.mark.parametrize("bad_level", [0, 1], ids=["base", "reduced"])
-def test_unsupported_colors_fail_before_decode_and_output(
-    tmp_path, monkeypatch, photometric, compression, profile, bad_level,
+def test_unsupported_native_colors_fail_before_decode_and_output(
+    tmp_path, monkeypatch, photometric, compression, profile,
 ):
     source = tmp_path / "source.tif"
     output = tmp_path / "keep.ome.tif"
@@ -45,20 +45,64 @@ def test_unsupported_colors_fail_before_decode_and_output(
     # Change the interpretation of uncompressed/Deflate triples. No JPEG codec
     # or guessed color transform is involved in these negative input fixtures.
     with tifffile.TiffFile(source, mode="r+") as tiff:
-        page = (tiff.pages[0] if bad_level == 0 else
-                tiff.pages[0].pages[0] if profile == "ome_tiff" else tiff.pages[2])
-        page.tags["PhotometricInterpretation"].overwrite(photometric)
+        tiff.pages[0].tags["PhotometricInterpretation"].overwrite(photometric)
     original = source.read_bytes()
     output.write_bytes(b"KEEP EXISTING OUTPUT")
     monkeypatch.setattr(TiffPlaneReader, "_decode_segment",
                         lambda *a, **k: pytest.fail("Input preflight must be metadata-only"))
-    with pytest.raises(ValueError, match="Unsupported RGB photometric/codec") as error:
-        with source_reader(source, input_type=profile, series=0, channel_name_field=None):
-            pass
-    assert f"level {bad_level}" in str(error.value)
+    with (
+        pytest.raises(ValueError, match="Unsupported RGB photometric/codec") as error,
+        source_reader(source, input_type=profile, series=0, channel_name_field=None),
+    ):
+        pass
+    assert "level 0" in str(error.value)
     with pytest.raises(ValueError, match="Unsupported RGB photometric/codec"):
         convert(source, output, input_type=profile, compression="Uncompressed")
     assert output.read_bytes() == b"KEEP EXISTING OUTPUT"
+    assert source.read_bytes() == original
+    assert not list(tmp_path.glob(".omeify-*.partial"))
+
+
+@pytest.mark.parametrize("photometric", [6, 8], ids=["raw-ycbcr", "cielab"])
+@pytest.mark.parametrize("compression", [None, "deflate"])
+@pytest.mark.parametrize("profile", ["ome_tiff", "svs"])
+def test_unsupported_reduced_colors_are_quarantined_without_decoding(
+    tmp_path, monkeypatch, photometric, compression, profile,
+):
+    source, output = tmp_path / "source.tif", tmp_path / "rebuilt.ome.tif"
+    pixels = color_source(source, profile, levels=True, compression=compression)
+    with tifffile.TiffFile(source, mode="r+") as tiff:
+        page = tiff.pages[0].pages[0] if profile == "ome_tiff" else tiff.pages[2]
+        page.tags["PhotometricInterpretation"].overwrite(photometric)
+        rejected_offset = page.offset
+    original = source.read_bytes()
+    decoded_offsets = []
+    decode = TiffPlaneReader._decode_segment
+
+    def decode_usable(plane, *args, **kwargs):
+        if Path(plane.filehandle.path) == source:
+            assert plane.page.offset != rejected_offset, "Rejected color pixels must not be decoded"
+            decoded_offsets.append(plane.page.offset)
+        return decode(plane, *args, **kwargs)
+
+    monkeypatch.setattr(TiffPlaneReader, "_decode_segment", decode_usable)
+    with (
+        pytest.warns(PyramidWarning, match="Unsupported RGB photometric/codec"),
+        source_reader(source, input_type=profile) as image,
+    ):
+        assert not decoded_offsets  # Opening and quarantine inspect metadata only.
+        assert len(image.levels) == 1
+        np.testing.assert_array_equal(image.asarray(), pixels)
+        with pytest.raises(IndexError, match="[Ll]evel"):
+            image.asarray(level=1)
+    assert decoded_offsets
+    with pytest.warns(PyramidWarning, match="Unsupported RGB photometric/codec"):
+        convert(source, output, input_type=profile, compression="Deflate",
+                pyramid_levels=1, tile_size=32, max_workers=1, cache_directory=tmp_path)
+    with OMETiffReader(output) as rebuilt:
+        assert len(rebuilt.levels) == 2
+        np.testing.assert_array_equal(rebuilt.asarray(), pixels)
+        np.testing.assert_array_equal(rebuilt.asarray(level=1), pixels[::2, ::2])
     assert source.read_bytes() == original
     assert not list(tmp_path.glob(".omeify-*.partial"))
 

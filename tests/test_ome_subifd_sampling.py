@@ -5,6 +5,7 @@ import pytest
 import tifffile
 
 from omeify import OMETiffReader, PixelSize
+from omeify.io import PyramidWarning
 
 
 def _write_pyramid(
@@ -71,15 +72,16 @@ def test_dimensions_that_do_not_prove_a_regular_pyramid_remain_unknown(tmp_path,
         assert all(level.pixel_size is None for level in image.levels[1:])
 
 
-def test_conflicting_independent_tiff_calibration_blocks_the_entire_inference(tmp_path):
+def test_conflicting_independent_tiff_calibration_quarantines_reduced_levels(tmp_path):
     path = tmp_path / "conflicting.ome.tif"
     _write_pyramid(path, [(192, 384), (96, 192), (48, 96)],
                    level_resolutions={1: (20000, 20000)})
-    with OMETiffReader(path) as image:
-        # Level one declares 0.5 µm again, contradicting its 2x raster dimensions.
-        assert image.levels[1].pixel_size == PixelSize(0.5, 0.5, "µm")
-        assert image.levels[1].downsample_yx == (1.0, 1.0)
-        assert image.levels[2].downsample_yx is None
+    with pytest.warns(PyramidWarning), OMETiffReader(path) as image:
+        # A contradictory calibration is not merely unknown geometry.
+        assert len(image.levels) == 1
+        assert image.levels[0].pixel_size == PixelSize(0.5, 0.5, "µm")
+        np.testing.assert_array_equal(image.read_region(0, 2, 0, 3),
+                                      np.full((2, 2, 3), 5, np.uint16))
 
 
 def test_consistent_independent_tiff_calibration_is_preserved(tmp_path):
@@ -120,9 +122,11 @@ def test_explicit_ome_geometry_record_is_never_repaired_by_inference(tmp_path, m
         lambda *_: {"schema": "omeify.geometry/1", "origin_yx_um": [0, 0],
                    "pyramid_method": "mean"},
     )
-    with pytest.raises(ValueError, match="requires calibrated pyramid levels"):
-        with OMETiffReader(path):
-            pass
+    with (
+        pytest.raises(ValueError, match="requires calibrated pyramid levels"),
+        OMETiffReader(path),
+    ):
+        pass
 
 
 def test_thirteen_channel_seven_level_ome_uses_existing_subifds(tmp_path):

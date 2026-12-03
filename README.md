@@ -2,6 +2,14 @@
 
 **Predictable OME-TIFF and OME-Zarr image I/O for microscopy.**
 
+TIFF readers validate pyramid metadata before exposing reduced resolutions.
+Contradictory reduced geometry triggers a visible `PyramidWarning` and a native-only
+fallback when native metadata is valid; explicit excluded-level reads still fail.
+`image.levels` and `dataset.levels` list usable resolutions. `omeify inspect` keeps
+the complete stored hierarchy and describes the issue and reader action. Use
+`omeify convert` to rebuild from native pixels. See
+[unsafe TIFF pyramids](docs/image_sources.md#unsafe-tiff-pyramids) for scope and limits.
+
 Omeify is a command-line tool and Python library for **inspecting, converting,
 cropping, RGB reconstruction, concatenating, and deliberately modifying** microscopy images. It reads
 supported vendor TIFFs, OME-TIFF, and OME-Zarr, and writes calibrated, pyramidal
