@@ -32,6 +32,77 @@
       "minItems": 3,
       "maxItems": 3
     },
+    "tiff_resolution_rational": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "tiff_rgb_calibration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "tiff_resolution",
+        "effective_pixel_size"
+      ],
+      "properties": {
+        "source": {
+          "enum": [
+            "tiff_resolution",
+            "explicit_override"
+          ]
+        },
+        "tiff_resolution": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "XResolution",
+            "YResolution",
+            "ResolutionUnit"
+          ],
+          "properties": {
+            "XResolution": {
+              "$ref": "#/$defs/tiff_resolution_rational"
+            },
+            "YResolution": {
+              "$ref": "#/$defs/tiff_resolution_rational"
+            },
+            "ResolutionUnit": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          }
+        },
+        "effective_pixel_size": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/pixel_size"
+            },
+            {
+              "prefixItems": [
+                {},
+                {},
+                {
+                  "const": "µm"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
     "ome": {
       "type": "object",
       "additionalProperties": false,
@@ -216,6 +287,9 @@
               "type": "null"
             }
           ]
+        },
+        "calibration": {
+          "$ref": "#/$defs/tiff_rgb_calibration"
         },
         "channels": {
           "type": "array",
@@ -1692,6 +1766,7 @@
             "qptiff_he",
             "svs",
             "scn_he",
+            "tiff_rgb",
             "ome_zarr"
           ]
         },
@@ -2430,6 +2505,7 @@
             "qptiff_he",
             "svs",
             "scn_he",
+            "tiff_rgb",
             "ome_zarr"
           ]
         },

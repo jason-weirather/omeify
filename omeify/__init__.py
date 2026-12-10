@@ -27,6 +27,7 @@ from .io import (
     PixelSize,
     RGBImage,
     TemporaryOMETiffWriter,
+    TiffRGBReader,
 )
 from .mutation import mutate
 from .rgb_extraction import extract_rgb, probe_rgb
@@ -63,6 +64,7 @@ __all__ = [
     "RGBImage",
     "TemporaryOMETiffWriter",
     "TiffInspector",
+    "TiffRGBReader",
     "__version__",
     "convert",
     "ConcatSeries",

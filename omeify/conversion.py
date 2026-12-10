@@ -23,8 +23,9 @@ from .io._writer.configuration import (
     resolve_tile_size,
 )
 from .io.ome_tiff_writer import JPEGSubsampling
-from .io.pixel_size import PixelSize
+from .io.pixel_size import PixelSize, normalize_ome_pixel_size
 from .io.source_reader import INPUT_TYPES, InputType, source_reader
+from .io.tiff_rgb_reader import TiffRGBReader
 from .provenance import readable_runtime
 from .reports import complete_report
 from .io.output import OutputFormat, image_writer
@@ -177,8 +178,10 @@ def convert(
         effective_pixel_size = pixel_size or source_pixel_size
         if effective_pixel_size is None:
             raise ValueError(
-                "Input does not provide a usable physical pixel size. Supply pixel_size="
-                "PixelSize(x, y, unit) explicitly so omeify can satisfy its output contract."
+                "Input does not provide a usable physical pixel size. Supply both "
+                "--pixel-size-x and --pixel-size-y (optionally --pixel-size-unit), or "
+                "pixel_size=PixelSize(x, y, unit) in Python, so omeify can satisfy "
+                "its output contract."
             )
 
         log_source_summary(
@@ -256,6 +259,12 @@ def convert(
         )
 
         input_report = build_input_report(reader, input_file, source_pixel_size)
+        if isinstance(reader, TiffRGBReader):
+            input_report["calibration"] = {
+                "source": "explicit_override" if pixel_size is not None else "tiff_resolution",
+                "tiff_resolution": reader.tiff_resolution_tags,
+                "effective_pixel_size": list(normalize_ome_pixel_size(effective_pixel_size).to_tuple()),
+            }
         if input_type in {"ome_tiff", "ome_zarr"}:
             selected_z, selected_t = reader.plane_selection.z, reader.plane_selection.t
 

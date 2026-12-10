@@ -202,6 +202,7 @@ for studying an acquisition's actual physical sampling or irregular plane positi
 | Akoya H&E QPTIFF | `qptiff_he` | RGB |
 | Aperio SVS | `svs` | RGB |
 | Leica SCN brightfield/H&E | `scn_he` | RGB |
+| Single-page RGB TIFF or BigTIFF | `tiff_rgb` | RGB |
 | OME-TIFF | `ome_tiff` | Scalar, multiplex, or RGB |
 | OME-Zarr | `ome_zarr` | Selected scalar, multiplex, RGB, or label image |
 
@@ -212,6 +213,39 @@ with no Z/T selectors the complete selected series is retained. OME-Zarr also
 accepts `--group`. The [Z/T guide](docs/z_t_support.md) describes scopes. See [supported inputs and calibration][supported-inputs]
 for the exact rules. Ordinary TIFF `inspect` can describe metadata from layouts
 that `convert` does not support.
+
+### Convert a plain RGB TIFF
+
+Select `tiff_rgb` explicitly for one ordinary 8-bit RGB image, including a
+single-page JPEG-compressed BigTIFF exported by a scanner:
+
+```bash
+omeify convert slide.tif --type tiff_rgb -o slide.ome.tiff \
+  --output-json slide.conversion.json
+```
+
+The reader uses standard `XResolution`, `YResolution`, and `ResolutionUnit`
+tags. Pixels per inch or centimeter become **µm per pixel** in the output;
+X and Y are handled independently. To override that calibration, supply both
+axes (the unit defaults to µm):
+
+```bash
+omeify convert slide.tif --type tiff_rgb -o slide.ome.tiff \
+  --pixel-size-x 0.178364 --pixel-size-y 0.178364
+```
+
+Missing, invalid, or unitless TIFF calibration requires an override. The reader
+does not infer pixel size from vendor `ImageDescription` text such as `MPP` or
+`3dh_PixelSizeX`. The conversion report records the original numeric TIFF tags,
+whether calibration came from those tags or an explicit override, and the
+effective pixel size in µm.
+
+This profile accepts one top-level TIFF page without SubIFDs, with three
+contiguous `uint8` samples and top-left orientation. Both tiled and stripped
+RGB storage, and JPEG-decoded YCbCr, use the shared regional reader. Output
+pyramids are rebuilt and RGB output retains the usual JPEG defaults; choose
+`--compression Deflate` for lossless encoding of the decoded, color-managed
+pixels. See [generic TIFF limits and calibration](docs/reference.md#generic-rgb-tiff).
 
 ### Crop an image or a set of regions
 

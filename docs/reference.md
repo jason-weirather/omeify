@@ -86,6 +86,7 @@ Planar output uses one grayscale top-level IFD per physical plane,
 | Akoya H&E QPTIFF | `qptiff_he` | `YXS` interleaved RGB | JPEG |
 | Aperio SVS | `svs` | `YXS` interleaved RGB | JPEG |
 | Leica SCN brightfield/H&E | `scn_he` | `YXS` interleaved RGB | JPEG |
+| Single-page RGB TIFF or BigTIFF | `tiff_rgb` | `YXS` interleaved RGB | JPEG |
 | Interleaved RGB OME-TIFF | `ome_tiff` | `YXS` interleaved RGB | JPEG |
 
 RGB output is restricted to interleaved `uint8` data with three contiguous samples. The OME model
@@ -103,6 +104,62 @@ profile uses `Name`; Fusion keeps its explicit `auto|name|biomarker` policy.
 Unrelated descendant/extension fields are never searched for names. Duplicate
 or structured scalar declarations fail instead of selecting the first value.
 Missing permitted names use generated channel labels under the chosen policy.
+
+### Generic RGB TIFF
+
+`--type tiff_rgb` / `TiffRGBReader` reads exactly one two-dimensional RGB page
+from a classic TIFF or BigTIFF. The source must have one top-level IFD, no
+SubIFDs, three contiguous `uint8` samples, no alpha/extra samples, and
+`Orientation=TOPLEFT` (or an absent orientation tag, whose standard default is
+top-left). Only `--series 0` applies. Multi-image files, stacks, volumetric pages,
+planar color samples, and rotated/flipped orientation declarations are rejected.
+
+Photometric RGB and JPEG-compressed YCbCr are supported. The shared TIFF decoder
+converts JPEG YCbCr to RGB once; raw/Deflate YCbCr and other color spaces are
+rejected. Reading uses the same regional tile/strip decoder and bounded cache
+as the other TIFF readers. ICC color management and canonical sRGB output use
+the existing writer. No new whole-image decode or alternate writer is involved.
+
+The physical raster comes directly from TIFF page tags. Free-text vendor
+descriptions, shaped-JSON metadata, and filename suffixes do not select or
+reinterpret the image. Channel identity is the single logical channel `RGB`;
+this does not declare an H&E stain. Use a dedicated source profile when its
+metadata is needed to interpret series, channels, or spatial relationships.
+
+Calibration comes from both positive, finite `XResolution` and `YResolution`
+values with an explicitly present physical `ResolutionUnit`:
+
+| TIFF unit code | Automatic calibration for each axis |
+|---|---|
+| `2` (inch) | `25400 / resolution` µm/pixel |
+| `3` (centimeter) | `10000 / resolution` µm/pixel |
+| `1`, absent, or invalid | Unknown; conversion requires an explicit override |
+
+The existing TIFF helper rounds derived values to six significant digits.
+There is no pixel-size plausibility threshold: these are declared physical
+quantities, not proof of a scanner measurement. Unlike inspection's reporting
+of TIFF's default inch unit, this reader requires an explicit physical unit
+before using resolution tags as calibration. It never parses `MPP` or other
+vendor-description values.
+
+```bash
+# Read calibration from standard TIFF tags.
+omeify convert slide.tif --type tiff_rgb -o slide.ome.tiff
+
+# Override both axes; these values default to µm per pixel.
+omeify convert slide.tif --type tiff_rgb -o slide.ome.tiff \
+  --pixel-size-x 0.178364 --pixel-size-y 0.178364 \
+  --output-json slide.conversion.json
+```
+
+An override takes precedence even when TIFF calibration is present; it also
+rescues missing or invalid tags. `--pixel-size-unit` can specify another supported
+length unit. The shared writer normalizes the result to µm, writes matching TIFF
+resolution tags, and rebuilds the pyramid without resampling the base raster
+merely to change units. The optional conversion report's
+`input_file.calibration` records source selection, original numeric TIFF tags,
+and effective µm pixel sizes; see [calibration provenance](reports.md#generic-rgb-tiff-calibration).
+The same input profile can use `--output-format ome_zarr`.
 
 ### Reading legacy OME-TIFF SubIFD pyramids
 
@@ -134,6 +191,8 @@ Both generated output formats require usable X and Y physical pixel sizes.
 - Akoya QPTIFF readers use `PixelSizeMicrons` from the QPI description.
 - Akoya mIF and Fusion multiplex calibration is checked across every full-resolution channel page.
 - Indica mIF uses standard TIFF `XResolution`, `YResolution`, and `ResolutionUnit` tags.
+- Generic RGB TIFF uses those same standard TIFF tags, with an explicit inch or
+  centimeter unit, unless both X/Y pixel sizes are overridden.
 - Aperio SVS uses `MPP` and warns before falling back to TIFF resolution tags.
 - Leica SCN brightfield uses X/Y TIFF resolution tags, cross-checked against the SCN
   `<view>` physical extent when present. A calibrated `<view>` supplies a fallback
@@ -1121,7 +1180,8 @@ lists removed interfaces; there is no parallel compatibility API.
 
 Use a format-specific reader in a context manager. The supported constructors are
 `AkoyaMIFQPTiffReader`, `AkoyaFusionQPTiffReader`, `AkoyaHEQPTiffReader`,
-`AperioSVSReader`, `LeicaSCNHEReader`, `IndicaMIFTiffReader`, `OMETiffReader`, `OMETiffLabelReader`,
+`AperioSVSReader`, `LeicaSCNHEReader`, `IndicaMIFTiffReader`, `TiffRGBReader`,
+`OMETiffReader`, `OMETiffLabelReader`,
 `OMEZarrReader`, and `OMEZarrLabelReader`.
 
 The [reading example](image_sources.md#1-read-select-channels-and-write) covers

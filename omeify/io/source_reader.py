@@ -5,6 +5,7 @@ from typing import Literal
 
 from .ome_tiff_reader import OMETiffReader, OMETiffLabelReader
 from .read_cache import DEFAULT_CACHE_BYTES
+from .tiff_rgb_reader import TiffRGBReader
 from .vendor_tiff_readers import (
     AkoyaFusionQPTiffReader,
     AkoyaHEQPTiffReader,
@@ -20,6 +21,7 @@ InputType = Literal[
     "qptiff_he",
     "svs",
     "scn_he",
+    "tiff_rgb",
     "ome_tiff",
     "ome_zarr",
     "indica_mif",
@@ -38,6 +40,7 @@ INPUT_TYPES: tuple[str, ...] = (
     "qptiff_he",
     "svs",
     "scn_he",
+    "tiff_rgb",
     "ome_tiff",
     "ome_zarr",
     "indica_mif",
@@ -106,6 +109,10 @@ def source_reader(
         if channel_name_field is not None:
             raise ValueError("channel_name_field is only valid for qptiff_fusion input")
         return LeicaSCNHEReader(input_path, series=series, cache_bytes=cache_bytes)
+    if input_type == "tiff_rgb":
+        if channel_name_field is not None:
+            raise ValueError("channel_name_field is only valid for qptiff_fusion input")
+        return TiffRGBReader(input_path, series=series, cache_bytes=cache_bytes)
     if input_type == "ome_tiff":
         if channel_name_field is not None:
             raise ValueError("channel_name_field is only valid for qptiff_fusion input")

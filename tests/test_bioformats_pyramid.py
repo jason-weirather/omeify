@@ -70,7 +70,8 @@ def write_pyramid(path, *, shapes=((97, 193), (48, 96), (24, 48)),
                         calibration == "correct" or (calibration == "mixed" and level == 2)
                         or (calibration == "mixed_planes" and plane % 2)
                     ) else 1)
-                    options = dict(resolution=(20000 / factor, (10000 / .75) / factor),
+                    # Exact rationals avoid writer-version-dependent float encoding noise.
+                    options = dict(resolution=((20000, factor), (40000, 3 * factor)),
                                    resolutionunit="CENTIMETER")
                 if calibration == "mixed_missing" and level == 2:
                     options = {}

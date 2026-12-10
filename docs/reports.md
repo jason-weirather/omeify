@@ -55,6 +55,43 @@ Terminal rendering escapes control and bidirectional formatting characters while
 preserving ordinary Unicode such as `µm`. This is display safety, not alteration of
 report values or deidentification. JSON uses JSON escaping and preserves the values.
 
+## Generic RGB TIFF calibration
+
+Conversions with `--type tiff_rgb` include `input_file.calibration` for either
+OME-TIFF or OME-Zarr output. This record identifies the selected calibration and
+retains the original standard TIFF resolution tags:
+
+```json
+{
+  "source": "tiff_resolution",
+  "tiff_resolution": {
+    "XResolution": [4294967295, 76606],
+    "YResolution": [4294967295, 76606],
+    "ResolutionUnit": 3
+  },
+  "effective_pixel_size": [0.178362, 0.178362, "µm"]
+}
+```
+
+`source` is `tiff_resolution` when usable inch or centimeter TIFF resolution
+tags supply the calibration, or `explicit_override` when the caller supplies a
+pixel size. `effective_pixel_size` is always `[x, y, "µm"]`, matching the physical
+scale written to the output. Unit conversion does not resample the raster.
+
+The original X/Y rational pairs are retained even when invalid, such as a zero
+numerator or denominator. A missing, unreadable, or unexpectedly typed tag is
+reported as `null`; its absence is not replaced with a guessed physical scale.
+`ResolutionUnit` retains the original integer code, including unitless or
+unsupported codes, or `null` when unavailable. These declarations are evidence,
+not a claim that the scanner calibration was correct. Arbitrary image descriptions
+and vendor fields are not included in this record or interpreted for calibration.
+
+The existing `input_file.pixel_size` continues to describe the usable source
+calibration, or `null` if unavailable. `options.pixel_size_override` preserves
+the caller's original values and unit, while `image.pixel_size` describes the
+normalized output. The new calibration record is an additive field for this
+input profile; the conversion report remains `omeify.convert/2`.
+
 ## Current external contracts
 
 Schemas are installed as package resources under `omeify/schemas/`. They are the

@@ -9,6 +9,7 @@ from .image_source import ImageSource
 from .pixel_size import PixelSize
 from .pyramid import PyramidWarning
 from .read_cache import DEFAULT_CACHE_BYTES
+from .tiff_rgb_reader import TiffRGBReader
 from .vendor_tiff_readers import (
     AkoyaFusionQPTiffReader,
     AkoyaHEQPTiffReader,
@@ -48,6 +49,7 @@ __all__ = [
     "PyramidWarning",
     "RGBImage",
     "TemporaryOMETiffWriter",
+    "TiffRGBReader",
 ]
 
 
