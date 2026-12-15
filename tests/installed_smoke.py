@@ -6,12 +6,14 @@ use a scanner image or certify any downstream scientific pipeline.
 from __future__ import annotations
 
 import json
+import runpy
 from importlib.metadata import metadata, version
 from importlib.resources import files
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import aiohttp
+import czifile
 import imagecodecs
 import numpy as np
 import tifffile
@@ -19,7 +21,7 @@ import zarr
 
 import omeify
 from omeify import (
-    LabelImage, MultichannelImage, OMEImageSeries, OMEMultiSeriesWriter,
+    CZIReader, LabelImage, MultichannelImage, OMEImageSeries, OMEMultiSeriesWriter,
     OMETiffLabelReader, OMETiffReader, OMETiffWriter, OMEZarrReader, OMEZarrWriter,
     PixelSize, RGBImage, ZarrInspector, convert,
 )
@@ -33,11 +35,13 @@ def main() -> None:
     assert omeify.__version__ == version("omeify")
     assert version("omeify") != "0+unknown"
     distribution = metadata("omeify")
-    assert distribution["Requires-Python"] == ">=3.11"
+    assert distribution["Requires-Python"] == ">=3.12"
     requirements = distribution.get_all("Requires-Dist") or []
     assert any(r.startswith("zarr") and ";" not in r for r in requirements)
+    assert any(r.startswith("czifile") and ";" not in r for r in requirements)
     assert any(r.startswith("fsspec[http]") and ";" not in r for r in requirements)
-    assert "zarr" not in (distribution.get_all("Provides-Extra") or [])
+    assert not {"zarr", "czi"}.intersection(distribution.get_all("Provides-Extra") or [])
+    assert czifile.CziFile
     assert aiohttp.ClientSession  # HTTP transport is part of the plain installation.
     OMESchemaValidator()
     assert imagecodecs.jpeg_decode and imagecodecs.lzw_decode
@@ -57,6 +61,25 @@ def main() -> None:
     size = PixelSize(.5, .7, "µm")
     with TemporaryDirectory() as directory:
         root = Path(directory)
+        # Load only the independent byte-fixture builder, never the source package.
+        fixture = runpy.run_path(str(Path(__file__).with_name("czi_fixture.py")))
+        czi_values = np.arange(2 * 17 * 19, dtype=np.uint16).reshape(2, 17, 19)
+        czi_path = root / "signal.czi"
+        fixture["write_czi"](czi_path, czi_values, axes="CYX", pixel_size=(.5, .75))
+        with CZIReader(czi_path) as image:
+            np.testing.assert_array_equal(image.asarray(), czi_values)
+            assert image.pixel_size == PixelSize(.5, .75, "µm")
+        for output_format, suffix, reader in (
+            ("ome_tiff", "tif", OMETiffReader),
+            ("ome_zarr", "zarr", OMEZarrReader),
+        ):
+            path = root / f"from-czi.ome.{suffix}"
+            convert(czi_path, path, input_type="czi", output_format=output_format,
+                    tile_size=16, pyramid_levels=0)
+            with reader(path) as image:
+                np.testing.assert_array_equal(image.asarray(), czi_values)
+                assert image.pixel_size == PixelSize(.5, .75, "µm")
+
         values = np.arange(2 * 33 * 49, dtype=np.uint16).reshape(2, 33, 49)
         with MultichannelImage.from_array(values, axes="CYX", pixel_size=size) as image:
             report = OMETiffWriter(root / "signal.ome.tif", tile_size=16,
@@ -124,7 +147,7 @@ def main() -> None:
             assert tuple(tiff.pages[0].tags["YCbCrSubSampling"].value) == (2, 1)
     print(
         f"Installed omeify {omeify.__version__}: {len(schemas)} schemas; "
-        "real TIFF/Zarr, LZW/JPEG/label and cross-format checks passed"
+        "real TIFF/CZI/Zarr, LZW/JPEG/label and cross-format checks passed"
     )
 
 

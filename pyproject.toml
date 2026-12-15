@@ -4,10 +4,10 @@ build-backend = "hatchling.build"
 
 [project]
 name = "omeify"
-version = "0.24.3"
+version = "0.25.0"
 description = "Predictable, metadata-minimized OME-TIFF and OME-Zarr image I/O"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [
@@ -22,6 +22,7 @@ keywords = [
   "H&E",
   "SVS",
   "SCN",
+  "CZI",
   "multiplex imaging",
   "MITI",
 ]
@@ -30,7 +31,6 @@ classifiers = [
   "Intended Audience :: Science/Research",
   "License :: OSI Approved :: Apache Software License",
   "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
@@ -39,13 +39,12 @@ classifiers = [
 dependencies = [
   "click>=8.1,<9",
   "tqdm>=4.66,<5",
-  "numpy>=1.26.4,<3",
-  # Retain the supported TIFF/codec branches for the Python 3.11 baseline.
-  "tifffile>=2024.8.30,<2026.4.11; python_version == '3.11'",
-  "tifffile>=2024.8.30,<2027; python_version >= '3.12'",
-  # LZW and most TIFF compression codecs are supplied by imagecodecs.
-  "imagecodecs>=2024.6.1,<2026.5.10; python_version == '3.11'",
-  "imagecodecs>=2024.6.1,<2027; python_version >= '3.12'",
+  "numpy>=2.1,<3",
+  "tifffile>=2024.8.30,<2027",
+  # TIFF and CZI share the codec stack; czifile requires this codec floor.
+  "imagecodecs>=2026.11.11,<2027",
+  # Core CZI input. Pin the tested adapter API while upstream is evolving.
+  "czifile==2026.12.12",
   # Keep segmentation and image-analysis stacks (for example scikit-image) out of omeify.
   "lxml>=5,<7",
   "jsonschema>=4.20,<5",
@@ -72,7 +71,6 @@ omeify = "omeify.cli:main"
 # no keys are embedded in URI strings or persisted in generated image metadata.
 s3 = ["s3fs>=2024.6,<2027"]
 # Independent format models are tests, not a runtime model/validation framework.
-# This extra currently requires Python 3.12+ through the upstream models package.
 interop = ["ome-zarr-models>=1.8.1,<2"]
 dev = [
   "build>=1.2",
@@ -100,7 +98,7 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]

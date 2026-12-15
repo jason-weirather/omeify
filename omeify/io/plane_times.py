@@ -23,6 +23,10 @@ def plane_delta_t(dataset):
     root = dataset._source
     while hasattr(root, "parent"):
         root = root.parent._source
+    validate_timing = getattr(root, "validate_export_timing", None)
+    if validate_timing is not None:
+        time_axis = dataset.axis_info("T")
+        validate_timing(size_t=1 if time_axis is None else time_axis.size)
     mapping = getattr(root, "_plane_map", None)
     if mapping is not None:
         from omeify._calibration import _children

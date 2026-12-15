@@ -25,18 +25,19 @@ native-level selection uses `native_level=`; 2D image pyramid reads retain
 # From the checkout, in a separate image-I/O environment:
 python -m pip install .
 
-# Development plus independent NGFF model tests (Python 3.12+):
+# Development plus independent NGFF model tests:
 python -m pip install -e '.[dev,interop]'
 python -m pip check
 ```
 
-Python **3.11+** is the baseline for the entire package. `zarr-python >=3.1.3` and
+Python **3.12+** and NumPy **2.1+** are the baseline for the entire package. `zarr-python >=3.1.3` and
 `fsspec[http]` are required dependencies, so a normal installation includes local
 and HTTP(S) Zarr access. There is no `zarr` extra or TIFF-only installation mode.
 The installer resolves dependencies compatible with the running Python version.
-Preserve the earlier **0.21.0** checkpoint for applications that still need Python
-3.10. The independent `interop` test extra requires Python 3.12+; it does not raise
-the ordinary package minimum.
+Preserve the **0.24.3** source checkpoint for Python 3.11 / NumPy 1.x applications
+and **0.21.0** for Python 3.10. The independent `interop` extra remains for tests.
+Core CZI input shares the NumPy/imagecodecs stack and is included in every normal
+installation.
 
 `zarr-python` owns arrays, codecs and chunk access. `fsspec` owns HTTP transport.
 Omeify owns interpretation, selection, metadata policy, image semantics and
@@ -465,7 +466,7 @@ python -m pytest -q tests/test_ome_zarr*.py
 python -m pytest -q
 ```
 
-Run `.[dev]` in Python 3.11 for the ordinary suite, including real TIFF codecs,
+Run `.[dev]` in Python 3.12 for the ordinary suite, including real TIFF codecs,
 the OME XSD, all three NGFF readers, the canonical writer, and loopback HTTP tests.
 Missing required dependencies fail rather than silently removing format coverage.
 In a separate Python 3.12+ environment, install `.[dev,interop]` to include the

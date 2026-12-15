@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jason-weirather/omeify/schemas/czi_inspection.schema.json",
+  "title": "omeify CZI inspection report",
+  "description": "Metadata-only diagnostics of native CZI scenes. Coordinate scales retain the units declared by czifile. Raw vendor XML is diagnostic and is never copied to output image metadata.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "path", "format", "format_version", "size_bytes", "detail", "series", "attachment_names", "metadata_xml", "diagnostics", "raster_pixels_examined"],
+  "properties": {
+    "schema": {"const": "omeify.czi_inspect/1"},
+    "path": {"type": "string"},
+    "format": {"const": "CZI"},
+    "format_version": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 2, "maxItems": 2},
+    "size_bytes": {"type": "integer", "minimum": 0},
+    "detail": {"type": "integer", "minimum": 0, "maximum": 3},
+    "series": {"type": "array", "items": {"$ref": "#/$defs/scene"}},
+    "attachment_names": {"$ref": "#/$defs/strings"},
+    "metadata_xml": {"type": ["string", "null"]},
+    "diagnostics": {"$ref": "#/$defs/strings"},
+    "raster_pixels_examined": {"const": false}
+  },
+  "$defs": {
+    "strings": {"type": "array", "items": {"type": "string"}},
+    "shape": {"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 2},
+    "bbox": {
+      "type": "array", "minItems": 4, "maxItems": 4,
+      "prefixItems": [{"type": "integer"}, {"type": "integer"}, {"type": "integer", "minimum": 1}, {"type": "integer", "minimum": 1}], "items": false
+    },
+    "level": {
+      "type": "object", "additionalProperties": false,
+      "required": ["index", "axes", "shape", "bbox_xywh", "subblock_count"],
+      "properties": {
+        "index": {"type": "integer", "minimum": 0},
+        "axes": {"type": "string", "minLength": 2},
+        "shape": {"$ref": "#/$defs/shape"},
+        "bbox_xywh": {"$ref": "#/$defs/bbox"},
+        "subblock_count": {"type": "integer", "minimum": 0}
+      }
+    },
+    "scene": {
+      "type": "object", "additionalProperties": false,
+      "required": ["index", "scene_coordinate", "axes", "shape", "dtype", "pixel_types", "compressions", "bbox_xywh", "channel_names", "coordinate_scales", "coordinate_units", "subblock_count", "levels", "diagnostics"],
+      "properties": {
+        "index": {"type": "integer", "minimum": 0},
+        "scene_coordinate": {"type": "integer"},
+        "axes": {"type": "string", "minLength": 2},
+        "shape": {"$ref": "#/$defs/shape"},
+        "dtype": {"type": "string", "minLength": 1},
+        "pixel_types": {"$ref": "#/$defs/strings"},
+        "compressions": {"$ref": "#/$defs/strings"},
+        "bbox_xywh": {"$ref": "#/$defs/bbox"},
+        "channel_names": {"$ref": "#/$defs/strings"},
+        "coordinate_scales": {"type": "object", "additionalProperties": {"type": ["number", "null"]}},
+        "coordinate_units": {"type": "object", "additionalProperties": {"type": "string"}},
+        "subblock_count": {"type": "integer", "minimum": 0},
+        "levels": {"type": "array", "items": {"$ref": "#/$defs/level"}},
+        "diagnostics": {"$ref": "#/$defs/strings"}
+      }
+    }
+  }
+}

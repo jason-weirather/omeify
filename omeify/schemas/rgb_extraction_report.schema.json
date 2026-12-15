@@ -14,7 +14,7 @@
     "schema": {"const": "omeify.extract_rgb/1"},
     "input_path": {"type": "string", "minLength": 1},
     "output_path": {"type": "string", "minLength": 1},
-    "input_type": {"enum": ["ome_tiff", "ome_zarr", "qptiff_mif", "qptiff_fusion", "indica_mif"]},
+    "input_type": {"enum": ["ome_tiff", "ome_zarr", "czi", "qptiff_mif", "qptiff_fusion", "indica_mif"]},
     "output_format": {"enum": ["ome_tiff", "ome_zarr"]},
     "source_series": {"type": "integer", "minimum": 0},
     "source_group": {"type": "string"},

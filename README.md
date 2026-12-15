@@ -14,7 +14,7 @@ the complete stored hierarchy and describes the issue and reader action. Use
 
 Omeify is a command-line tool and Python library for **inspecting, converting,
 cropping, RGB reconstruction, concatenating, and deliberately modifying** microscopy images. It reads
-supported vendor TIFFs, OME-TIFF, and OME-Zarr, and writes calibrated, pyramidal
+supported vendor TIFFs, CZI, OME-TIFF, and OME-Zarr, and writes calibrated, pyramidal
 **OME-TIFF** or **OME-Zarr** with consistent pixel interpretation, controlled
 metadata, and verified construction. OME-TIFF is the default output.
 
@@ -41,6 +41,25 @@ OME-TIFF without installing Omeify.
 [Metadata and MITI](#metadata-minimization-and-miti-alignment) ·
 [Python library](#python-library) · [Charter](CHARTER.md) · [Reference][reference]
 
+## CZI input and Python 3.12 (0.25)
+
+CZI is included in the normal installation through the pure-Python
+[`czifile`](https://github.com/cgohlke/czifile) reader. There is no format extra.
+Use `--type czi` for conversion or `input_type="czi"` for Python source selection;
+inspection recognizes the CZI file header. Output stays OME-TIFF or OME-Zarr.
+
+```bash
+omeify inspect image.czi
+omeify convert image.czi --type czi -o image.ome.tif
+omeify convert image.czi --type czi --output-format ome_zarr -o image.ome.zarr
+```
+
+The release raises the baseline to **Python 3.12** and **NumPy 2.1**, required by
+the CZI/codec stack. `czifile` shares the existing NumPy and imagecodecs
+infrastructure; no vendor SDK or Java runtime is needed. The
+[CZI guide](docs/czi.md) describes supported acquisitions, scene selection,
+regional reads, and limitations.
+
 ## Z/T image stacks (0.23)
 
 `Image` remains a two-dimensional observation. `open_dataset()` adds persistent
@@ -60,8 +79,9 @@ irregular acquisition data.
 
 ## Installation
 
-Omeify requires **Python 3.11 or newer**. A normal installation includes both
-OME-TIFF and OME-Zarr support, including reading Zarr over HTTP(S).
+Omeify requires **Python 3.12 or newer** and **NumPy 2.1 or newer**. A normal
+installation includes TIFF, CZI, and OME-Zarr support, including reading Zarr
+over HTTP(S).
 From this repository checkout:
 
 ```bash
@@ -70,8 +90,10 @@ omeify version
 ```
 
 The package-index release may lag this checkout; use the revision matching the
-API documented here. For scientific environments that must remain on Python
-3.10, **0.21.0** is the compatibility checkpoint.
+API documented here. **0.24.3** is the source compatibility checkpoint for
+Python 3.11 and NumPy 1.x; **0.21.0** remains the Python 3.10 checkpoint. Install
+0.25 in a fresh environment when an analysis stack still needs those older
+numerical dependencies.
 
 For development, install `python -m pip install -e '.[dev]'` and run
 `python -m pytest -q`. [Development checks](docs/development.md) documents the
@@ -83,7 +105,7 @@ Each command has a distinct job:
 
 | Command | Purpose |
 |---|---|
-| `omeify inspect` | Examine TIFF or OME-Zarr structure, channels, calibration, and metadata without decoding image pixels. |
+| `omeify inspect` | Examine TIFF, CZI, or OME-Zarr structure, channels, calibration, and metadata without decoding image pixels. |
 | `omeify convert` | Reconstruct the selected image/series in OME-TIFF or OME-Zarr; preserve its Z/T extent and scalar intensity scale by default. |
 | `omeify crop` | Export pixel-coordinate rectangles or GeoJSON regions, optionally selecting/relabeling channels. |
 | `omeify extract-rgb` | Reconstruct a real RGB image from three named scalar channels, with explicit bit-depth/background policies. |
@@ -204,15 +226,17 @@ for studying an acquisition's actual physical sampling or irregular plane positi
 | Leica SCN brightfield/H&E | `scn_he` | RGB |
 | Single-page RGB TIFF or BigTIFF | `tiff_rgb` | RGB |
 | OME-TIFF | `ome_tiff` | Scalar, multiplex, or RGB |
+| ZEISS CZI | `czi` | Selected scene: scalar, multiplex, or RGB; regular Z/T stacks |
 | OME-Zarr | `ome_zarr` | Selected scalar, multiplex, RGB, or label image |
 
 Source support is intentionally specific, not a promise to convert every TIFF or
 all variations of a vendor format. `--series` selects an image where supported;
-Both OME inputs accept `--z-index` and `--t-index` to restrict a conversion;
+for CZI it is the zero-based ordinal of sorted scene IDs. CZI and both OME inputs
+accept `--z-index` and `--t-index` to restrict a conversion;
 with no Z/T selectors the complete selected series is retained. OME-Zarr also
 accepts `--group`. The [Z/T guide](docs/z_t_support.md) describes scopes. See [supported inputs and calibration][supported-inputs]
-for the exact rules. Ordinary TIFF `inspect` can describe metadata from layouts
-that `convert` does not support.
+for the exact rules and the [CZI guide](docs/czi.md) for format-specific limits.
+Ordinary `inspect` can describe metadata from layouts that `convert` does not support.
 
 ### Convert a plain RGB TIFF
 

@@ -1767,7 +1767,8 @@
             "svs",
             "scn_he",
             "tiff_rgb",
-            "ome_zarr"
+            "ome_zarr",
+            "czi"
           ]
         },
         "preserve_rois": {"type": "boolean"},
@@ -2506,7 +2507,8 @@
             "svs",
             "scn_he",
             "tiff_rgb",
-            "ome_zarr"
+            "ome_zarr",
+            "czi"
           ]
         },
         "preserve_rois": {"type": "boolean"},

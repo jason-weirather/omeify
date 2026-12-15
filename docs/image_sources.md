@@ -4,7 +4,7 @@ Omeify retains two deliberately distinct source interfaces. An **Image** backed
 by **ImageSource** represents a fixed 2D observation (YX, CYX or YXS). An
 **ImageDataset** backed by **DatasetSource** describes native Z/T observations and
 creates ordinary 2D Images through `dataset.plane()`. They share the same private
-source-session lifecycle and, for TIFF and Zarr, one underlying pixel decoder,
+source-session lifecycle and, for TIFF, CZI and Zarr, one underlying pixel decoder,
 not two storage implementations. File readers, array images, and procedural
 images use the same regional Image API once a plane is selected. Omeify does
 not import Mocktome or contain simulator-specific dispatch.
@@ -23,7 +23,7 @@ can fail earlier than a later regional read in the former reader implementation.
 ## Z/T source sessions (0.23)
 
 The existing Image API remains 2D. `open_dataset()` describes a complete native
-OME-TIFF/OME-Zarr source and yields ordinary Images with `.plane(z=..., t=...)`.
+OME-TIFF/OME-Zarr or CZI source and yields ordinary Images with `.plane(z=..., t=...)`.
 It shares handles, metadata and cache ownership across those immutable views.
 `dataset.axes`/`dataset.shape` and `read_block()` use canonical logical layouts,
 while `dataset.native_axes`/`dataset.native_shape` report original storage order.
@@ -33,11 +33,14 @@ continue using `level=`. The dataset-specific array/borrowed backends implement
 contracts share only a private, metadata-neutral lifecycle. Dataset-only sources
 validate native `DatasetLevel` descriptions rather than exposing a duplicate 2D
 metadata record. `dataset.plane()` constructs the ordinary 2D Image bridge.
-`OMETiffReader` and `OMEZarrReader` borrow navigation from their existing
-backend; neither opens a second file/store for the `.dataset` property.
+`OMETiffReader`, `OMEZarrReader`, and `CZIReader` borrow navigation from their
+existing backend; none opens a second file/store for the `.dataset` property.
 The [Z/T guide](z_t_support.md) documents source axes, native-level selection,
 bounded block reads, optional prefetch and explicit `write_dataset()` output.
 This adds no multidimensional `Image.asarray()` behavior or mutable Z/T cursor.
+
+The [CZI guide](czi.md) describes scene selection, regional mosaic assembly,
+calibration, and source-format limits for the core `czi` input profile.
 
 ## OME-Zarr and coordinates (0.22)
 
@@ -63,6 +66,7 @@ image product. Views cannot silently remove that restriction.
 | Read an OME intensity/RGB series | `with OMETiffReader(path, series=0) as image:` |
 | Read categorical labels | `with OMETiffLabelReader(path, series=0) as labels:` |
 | Read a vendor image | Its explicit reader, for example `LeicaSCNHEReader(path, series=1)` or `AkoyaFusionQPTiffReader(path)` |
+| Read a CZI observation | `with CZIReader(path, series=0, z=..., t=...) as image:`; specify indices only for source axes that exist |
 | Read one ordinary RGB TIFF/BigTIFF page | `with TiffRGBReader(path) as image:`; standard physical TIFF tags supply calibration |
 | Describe an existing intensity array | `MultichannelImage.from_array(array, axes="CYX", ...)` |
 | Describe RGB or labels | `RGBImage.from_array(...)` or `LabelImage.from_array(...)` |
@@ -89,7 +93,8 @@ contract. The storage backend is not exposed through `image.source`.
 ## Reader cache budgets
 
 File readers default to **512 MiB per source session**, exposed as
-`omeify.DEFAULT_CACHE_BYTES`. TIFF uses this for decoded tiles/strips; OME-Zarr
+`omeify.DEFAULT_CACHE_BYTES`. TIFF uses this for decoded tiles/strips, CZI for
+decoded native subblocks and validity masks; OME-Zarr
 uses 384 MiB for decoded chunks and 128 MiB for encoded responses. This is a
 retention ceiling, allocated as blocks are read. It is not reserved at open and
 does not bound total process memory: output arrays, codec scratch, metadata,
@@ -101,7 +106,7 @@ eight active readers can retain up to 4 GiB of cache payloads at the default.
 Set `cache_bytes` explicitly when worker count or the application's overall
 memory budget calls for a smaller allowance. `cache_bytes=0` disables retention.
 
-All OME readers, the six vendor readers (including `AperioSVSReader`),
+All OME readers, the vendor readers (including `AperioSVSReader` and `CZIReader`),
 `open_dataset()` and the `source_reader()` factory accept the override:
 
 ```python

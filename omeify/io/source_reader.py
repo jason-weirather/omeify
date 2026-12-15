@@ -24,6 +24,7 @@ InputType = Literal[
     "tiff_rgb",
     "ome_tiff",
     "ome_zarr",
+    "czi",
     "indica_mif",
 ]
 PlanarInputType = Literal[
@@ -31,6 +32,7 @@ PlanarInputType = Literal[
     "qptiff_fusion",
     "ome_tiff",
     "ome_zarr",
+    "czi",
     "indica_mif",
 ]
 
@@ -43,6 +45,7 @@ INPUT_TYPES: tuple[str, ...] = (
     "tiff_rgb",
     "ome_tiff",
     "ome_zarr",
+    "czi",
     "indica_mif",
 )
 PLANAR_INPUT_TYPES: tuple[str, ...] = (
@@ -50,6 +53,7 @@ PLANAR_INPUT_TYPES: tuple[str, ...] = (
     "qptiff_fusion",
     "ome_tiff",
     "ome_zarr",
+    "czi",
     "indica_mif",
 )
 
@@ -80,12 +84,17 @@ def source_reader(
                              storage_options=storage_options, cache_bytes=cache_bytes)
     if group or intrinsic_only or storage_options is not None:
         raise ValueError("group, intrinsic_only and remote options require OME-Zarr input")
-    if (z is not None or t is not None) and input_type != "ome_tiff":
-        raise ValueError("Z/T selection requires OME-TIFF or OME-Zarr input")
+    if (z is not None or t is not None) and input_type not in {"ome_tiff", "czi"}:
+        raise ValueError("Z/T selection requires OME-TIFF, OME-Zarr or CZI input")
     if "://" in str(input_path):
         raise ValueError("Remote input currently requires input_type='ome_zarr'")
     if image_type not in {None, "label"} or (image_type == "label" and input_type != "ome_tiff"):
-        raise ValueError("For TIFF input only OME-TIFF image_type='label' is an explicit override")
+        raise ValueError("For file input only OME-TIFF image_type='label' is an explicit override")
+    if input_type == "czi":
+        from .czi import CZIReader
+        if channel_name_field is not None:
+            raise ValueError("channel_name_field is only valid for qptiff_fusion input")
+        return CZIReader(input_path, series=series, z=z, t=t, cache_bytes=cache_bytes)
     if input_type == "qptiff_mif":
         if channel_name_field is not None:
             raise ValueError("channel_name_field is only valid for qptiff_fusion input")

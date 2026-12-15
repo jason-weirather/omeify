@@ -25,43 +25,33 @@ def project():
 
 
 def test_minimum_python_and_stdlib_toml(project):
-    assert sys.version_info >= (3, 11), "Run the tests on a supported interpreter"
+    assert sys.version_info >= (3, 12), "Run the tests on a supported interpreter"
     supported = SpecifierSet(project["project"]["requires-python"])
-    assert "3.10.99" not in supported
-    assert "3.11.0" in supported
-    assert project["tool"]["ruff"]["target-version"] == "py311"
-    assert "Programming Language :: Python :: 3.10" not in project["project"]["classifiers"]
+    assert "3.11.99" not in supported
+    for version in ("3.12.0", "3.13.0", "3.14.0"):
+        assert version in supported
+    assert project["tool"]["ruff"]["target-version"] == "py312"
 
 
 def test_complete_image_io_dependencies_are_unconditional(project):
     requirements = [Requirement(value) for value in project["project"]["dependencies"]]
-    for name in ("numpy", "zarr", "fsspec", "ome-schema"):
+    for name in ("numpy", "tifffile", "czifile", "imagecodecs", "zarr", "fsspec", "ome-schema"):
         selected = [r for r in requirements if r.name == name]
         assert len(selected) == 1, name
         assert selected[0].marker is None, name
     assert "http" in next(r for r in requirements if r.name == "fsspec").extras
     assert not any(r.name in {"tomli", "ome-zarr-models"} for r in requirements)
-    assert "zarr" not in project["project"].get("optional-dependencies", {})
-
-
-@pytest.mark.parametrize("python_version", ["3.11", "3.12", "3.13", "3.14"])
-def test_supported_interpreters_select_exactly_one_tiff_codec_branch(project, python_version):
-    environment = default_environment()
-    environment.update(python_version=python_version, python_full_version=python_version + ".0")
-    requirements = [Requirement(value) for value in project["project"]["dependencies"]]
-    active = [r for r in requirements if r.marker is None or r.marker.evaluate(environment)]
-    for name in ("tifffile", "imagecodecs"):
-        assert sum(r.name == name for r in active) == 1, (python_version, name)
+    assert not {"zarr", "czi"}.intersection(project["project"].get("optional-dependencies", {}))
 
 
 def test_baseline_environment_definitions_and_selected_floors(project):
-    assert (ROOT / "Dockerfile").read_text().splitlines()[0] == "FROM python:3.11-slim"
-    assert "  - python=3.11" in (ROOT / "environment.yml").read_text().splitlines()
+    assert (ROOT / "Dockerfile").read_text().splitlines()[0] == "FROM python:3.12-slim"
+    assert "  - python=3.12" in (ROOT / "environment.yml").read_text().splitlines()
     environment = default_environment()
-    environment.update(python_version="3.11", python_full_version="3.11.0")
+    environment.update(python_version="3.12", python_full_version="3.12.0")
     active = [Requirement(value) for value in project["project"]["dependencies"]]
     active = {r.name: r for r in active if r.marker is None or r.marker.evaluate(environment)}
-    for line in (ROOT / "constraints/python311-min.txt").read_text().splitlines():
+    for line in (ROOT / "constraints/python312-min.txt").read_text().splitlines():
         if line.strip() and not line.lstrip().startswith("#"):
             requirement = Requirement(line)
             specifiers = list(requirement.specifier)
@@ -69,14 +59,14 @@ def test_baseline_environment_definitions_and_selected_floors(project):
             assert specifiers[0].version in active[requirement.name].specifier
 
 
-def test_all_source_test_and_example_syntax_supports_python311():
-    # Grammar checks complement, but cannot replace, the real Python 3.11 test run.
+def test_all_source_test_and_example_syntax_supports_python312():
+    # Grammar checks complement, but cannot replace, the real Python 3.12 test run.
     for directory in ("omeify", "tests", "examples"):
         for path in (ROOT / directory).rglob("*.py"):
-            ast.parse(path.read_text(encoding="utf-8"), filename=str(path), feature_version=(3, 11))
+            ast.parse(path.read_text(encoding="utf-8"), filename=str(path), feature_version=(3, 12))
 
 
-@pytest.mark.parametrize("module", ["imagecodecs", "omeschema", "zarr", "fsspec", "aiohttp"])
+@pytest.mark.parametrize("module", ["czifile", "imagecodecs", "omeschema", "zarr", "fsspec", "aiohttp"])
 def test_required_image_io_dependencies_import_without_skip(module):
     importlib.import_module(module)
 

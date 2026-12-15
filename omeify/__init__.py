@@ -5,6 +5,7 @@ from .cropping import crop
 from .inspection import TiffInspector
 from .io import (
     DEFAULT_CACHE_BYTES,
+    CZIReader,
     OMEZarrReader, OMEZarrLabelReader, OMEZarrWriter, OMEZarrCollectionWriter, TemporaryOMEZarrWriter,
     AkoyaFusionQPTiffReader,
     AkoyaHEQPTiffReader,
@@ -32,9 +33,12 @@ from .io import (
 from .mutation import mutate
 from .rgb_extraction import extract_rgb, probe_rgb
 from .zarr_inspection import ZarrInspector
+from .czi_inspection import CziInspector
 
 __all__ = [
     "DEFAULT_CACHE_BYTES",
+    "CZIReader",
+    "CziInspector",
     "ZarrInspector",
     "OMEZarrReader",
     "OMEZarrLabelReader",

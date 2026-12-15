@@ -13,7 +13,7 @@ from .workflow import validate_channel_rename_mapping, validate_image_paths
 
 
 def stack_requested(dataset, *, z=None, t=None, z_range=None, t_range=None):
-    """Whether the selected OME image needs the dataset writer, not a 2D Image.
+    """Whether the selected image needs the dataset writer, not a 2D Image.
 
     Conversion and mutation retain each omitted Z/T axis. An explicitly selected
     plane becomes an ordinary Image only when no non-singleton axis remains.
@@ -112,8 +112,8 @@ def process_dataset(input_path, output_path, *, operation, input_type, output_fo
         raise ValueError("--preserve-rois requires OME-TIFF input and OME-TIFF output")
     if operation not in {"convert","mutate"}:
         raise ValueError("Unsupported dataset operation")
-    if input_type not in {"ome_tiff","ome_zarr"}:
-        raise ValueError("Stack workflows require OME-TIFF or OME-Zarr input")
+    if input_type not in {"ome_tiff", "ome_zarr", "czi"}:
+        raise ValueError("Stack workflows require OME-TIFF, OME-Zarr or CZI input")
     if output_format == "ome_tiff" and (pyramid_axes != "xy" or pyramid_factors is not None or
                                         chunk_z != 1 or max_block_bytes != 64*1024*1024):
         raise ValueError("XYZ pyramid options and chunk_z require OME-Zarr output")

@@ -166,9 +166,9 @@ def crop(
         # declared image within that group. Other source types have no group.
         selection = {
             "source_group": group if input_type == "ome_zarr" else None,
-            "source_z": (reader.plane_selection.z if input_type in {"ome_tiff", "ome_zarr"}
+            "source_z": (reader.plane_selection.z if input_type in {"ome_tiff", "ome_zarr", "czi"}
                          else None),
-            "source_t": (reader.plane_selection.t if input_type in {"ome_tiff", "ome_zarr"}
+            "source_t": (reader.plane_selection.t if input_type in {"ome_tiff", "ome_zarr", "czi"}
                          else None),
         }
         indices, output_names, channel_mapping = _resolved_channels(

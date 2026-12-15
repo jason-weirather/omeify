@@ -586,7 +586,15 @@ class ImageDataset:
 
 def open_dataset(path, *, input_type, series=0, group="", image_type=None,
                  intrinsic_only=False, storage_options=None, cache_bytes=DEFAULT_CACHE_BYTES):
-    """Construct an unopened OME source session without requiring a Z/T selection."""
+    """Construct an unopened source session without requiring a Z/T selection."""
+    if input_type == "czi":
+        if group or intrinsic_only or storage_options is not None or "://" in str(path):
+            raise ValueError("CZI dataset access requires a local, self-contained file")
+        if image_type is not None:
+            raise ValueError("CZI pixel interpretation is declared by the source")
+        from .czi import CziSource
+        return ImageDataset(CziSource(path, series=series, cache_bytes=cache_bytes,
+                                      _allow_default_selection=True))
     if input_type == "ome_zarr":
         from .ome_zarr.reader import ZarrSource
         return ImageDataset(ZarrSource(path, series=series, group=group,
@@ -600,7 +608,7 @@ def open_dataset(path, *, input_type, series=0, group="", image_type=None,
         from ._tiff_sources.ome import OMESource
         return ImageDataset(OMESource(path, series=series, labels=image_type == "label",
             cache_bytes=cache_bytes, _allow_default_selection=True))
-    raise ValueError("Dataset access requires input_type='ome_tiff' or 'ome_zarr'")
+    raise ValueError("Dataset access requires input_type='ome_tiff', 'ome_zarr' or 'czi'")
 
 
 class PlaneReaderMixin:

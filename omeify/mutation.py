@@ -105,15 +105,15 @@ def mutate(
     from .dataset_workflow import process_dataset, stack_requested
     from .io.dataset import open_dataset
 
-    # Preserve an entire selected OME image unless the Z/T selectors identify
+    # Preserve an entire selected image unless the Z/T selectors identify
     # one 2D observation. Borrow the same open source for dataset conversion.
-    if input_type in {"ome_tiff", "ome_zarr"}:
+    if input_type in {"ome_tiff", "ome_zarr", "czi"}:
         with open_dataset(input_path, input_type=input_type, series=series, group=group,
                           image_type=image_type, intrinsic_only=intrinsic_only,
                           storage_options=storage_options) as dataset:
             if stack_requested(dataset, z=z, t=t, z_range=z_range, t_range=t_range):
                 if channel_name_field is not None:
-                    raise ValueError("channel_name_field does not apply to OME stack workflows")
+                    raise ValueError("channel_name_field does not apply to stack workflows")
                 return process_dataset(input_path, output_path, opened_dataset=dataset, operation='mutate',
                     preserve_rois=preserve_rois,
                     input_type=input_type, output_format=output_format, series=series, group=group,
@@ -132,7 +132,7 @@ def mutate(
                     auto_max_normalized_rmse=auto_max_normalized_rmse)
 
     elif z_range is not None or t_range is not None:
-        raise ValueError("Z/T ranges require OME-TIFF or OME-Zarr input")
+        raise ValueError("Z/T ranges require OME-TIFF, OME-Zarr or CZI input")
     if (z_spacing_size is not None or z_spacing_unit is not None or z_spacing_ordinal
             or time_increment_s is not None or pyramid_axes != "xy"
             or pyramid_factors is not None or chunk_z != 1 or max_block_bytes != 64*1024*1024):
@@ -385,7 +385,7 @@ def mutate(
             source_pixel_size,
             always_include_source_miti_header=True,
         )
-        if input_type in {"ome_tiff", "ome_zarr"}:
+        if input_type in {"ome_tiff", "ome_zarr", "czi"}:
             selected_z, selected_t = reader.plane_selection.z, reader.plane_selection.t
 
     output_size = write_report["output_file"]["size_bytes"]
@@ -419,7 +419,7 @@ def mutate(
 
     if channels is not None:
         options["channel_mapping"] = channel_mapping
-    if input_type in {"ome_tiff", "ome_zarr"}:
+    if input_type in {"ome_tiff", "ome_zarr", "czi"}:
         options.update(z=selected_z, t=selected_t)
     if input_type == "ome_zarr":
         options.update(group=group, image_type=image_type, intrinsic_only=intrinsic_only)

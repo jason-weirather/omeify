@@ -38,7 +38,8 @@
         "format": {
           "enum": [
             "ome_tiff",
-            "ome_zarr"
+            "ome_zarr",
+            "czi"
           ]
         },
         "preserve_rois": {"type": "boolean"},

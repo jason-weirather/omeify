@@ -14,6 +14,9 @@ checks](development.md) for supported Python/dependency environments, installed-
 verification, and independent interoperability tests. Synthetic test fixtures do
 not establish compatibility with every third-party acquisition.
 
+CZI joins the same dataset and fixed-plane interfaces in 0.25. Its scene,
+calibration, and acquisition limits are described in the [CZI guide](czi.md).
+
 ## Open once, select ordinary Images
 
 ```python
@@ -38,7 +41,9 @@ with open_dataset("input.ome.tif", input_type="ome_tiff") as dataset:
 Substitute `input_type="ome_zarr"` for a local Zarr directory or a plain
 HTTP(S)/S3 store root. Existing remote options, authentication rules and path
 containment checks remain in force. `group=` explicitly selects a Zarr child
-image. `series=` selects a declared image/series, not a Z plane.
+image. `series=` selects a declared image/series, not a Z plane. For local CZI,
+use `input_type="czi"`; `series=` selects the zero-based ordinal of sorted CZI
+scene IDs.
 
 Constructors are lazy. Entering the dataset discovers metadata without decoding
 pixels. `plane()` returns an unopened, immutable, borrowed Image. Closing that

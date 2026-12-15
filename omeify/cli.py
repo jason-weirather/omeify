@@ -31,6 +31,7 @@ from omeify.terminal import escape_terminal
 from omeify.io.output import OUTPUT_FORMATS
 from omeify.io.ome_zarr.store import is_remote, preflight_directory
 from omeify.zarr_inspection import ZarrInspector
+from omeify.czi_inspection import CziInspector, has_czi_signature
 
 _CONTEXT_SETTINGS = {"help_option_names": ["-h", "--help"]}
 _INDEX_KEY = re.compile(r"0|[1-9][0-9]*")
@@ -41,9 +42,9 @@ def source_options(function):
     for option in reversed((
         click.option("--group", default="", help="OME-Zarr image group within the store."),
         click.option("--z-index", "z", type=click.IntRange(min=0), default=None,
-                     help="OME Z plane; convert/mutate retain other unselected axes."),
+                     help="OME/CZI Z plane; convert/mutate retain other unselected axes."),
         click.option("--t-index", "t", type=click.IntRange(min=0), default=None,
-                     help="OME time point; convert/mutate retain other unselected axes."),
+                     help="OME/CZI time point; convert/mutate retain other unselected axes."),
         click.option("--image-type", type=click.Choice(["multichannel", "rgb", "label"]),
                      default=None, help="Explicit pixel interpretation; three channels never imply RGB."),
         click.option("--intrinsic-only", is_flag=True,
@@ -1137,10 +1138,11 @@ def extract_rgb_command(
     help="Write the report to a file instead of stdout.",
 )
 @click.option("--type", "input_type", type=click.Choice(INPUT_TYPES), default="ome_tiff",
-              help=("Input profile; ome_zarr selects NGFF inspection. "
+              help=("Input profile; czi selects CZI and ome_zarr selects NGFF inspection. "
+                    "With no --type, CZI is recognized by its file header. "
                     "All TIFF profiles use the same structural inspector."))
 @click.option("--series", type=click.IntRange(min=0), default=0,
-              help="Selected OME-Zarr series; default 0. TIFF inspection lists all series.")
+              help="Selected OME-Zarr series; default 0. TIFF/CZI inspection lists all series.")
 @click.option("-v", "--verbose", count=True, help="Progress on stderr; repeat for diagnostic logs.")
 def inspect_command(
     group: str, z: int | None, t: int | None, image_type: str | None, intrinsic_only: bool,
@@ -1154,7 +1156,7 @@ def inspect_command(
     series: int,
     verbose: int,
 ) -> None:
-    """Inspect TIFF/OME-Zarr structure and metadata without decoding image pixels.
+    """Inspect TIFF/CZI/OME-Zarr structure and metadata without decoding image pixels.
 
     Inspection output is raw diagnostic metadata, not deidentified output. It
     may contain paths, filenames, vendor fields, or other identifying values.
@@ -1172,7 +1174,22 @@ def inspect_command(
             raise click.UsageError(escape_terminal(str(exc))) from exc
     try:
         zarr_input = input_type == "ome_zarr" or is_remote(input_path) or Path(input_path).is_dir()
-        if zarr_input:
+        czi_input = input_type == "czi" or (
+            ctx.get_parameter_source("input_type") == click.core.ParameterSource.DEFAULT
+            and not zarr_input and has_czi_signature(input_path)
+        )
+        if czi_input:
+            if show_miti:
+                raise click.UsageError("--show-miti describes the OME-TIFF header, not CZI XML")
+            if group or z is not None or t is not None or intrinsic_only or image_type is not None:
+                raise click.UsageError("CZI inspection lists native scenes; omit image selectors")
+            if ctx.get_parameter_source("series") != click.core.ParameterSource.DEFAULT:
+                raise click.UsageError("CZI inspection lists all scenes; omit --series")
+            inspector = CziInspector(
+                input_path, detail=detail,
+                max_text_length=None if max_text_length == 0 else max_text_length,
+            )
+        elif zarr_input:
             if show_miti:
                 raise click.UsageError("--show-miti describes the OME-TIFF header, not NGFF JSON")
             inspector = ZarrInspector(
@@ -1189,7 +1206,9 @@ def inspect_command(
                 input_path, detail=detail,
                 max_text_length=None if max_text_length == 0 else max_text_length,
             )
-        rendered = inspector.to_json() if as_json else inspector.render_text(show_miti=show_miti)
+        rendered = (inspector.to_json() if as_json else
+                    inspector.render_text(show_miti=True) if show_miti else
+                    inspector.render_text())
     except Exception as exc:
         raise click.ClickException(escape_terminal(str(exc))) from exc
     _write_or_echo(rendered, output, input_path=input_path)

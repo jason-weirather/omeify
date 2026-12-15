@@ -51,6 +51,7 @@ def get_version_info() -> dict[str, Any]:
         "omeify": __version__,
         "python": platform.python_version(),
         "tifffile": _distribution_version("tifffile"),
+        "czifile": _distribution_version("czifile"),
         "imagecodecs": _distribution_version("imagecodecs"),
         "numpy": _distribution_version("numpy"),
         "zarr": _distribution_version("zarr"),

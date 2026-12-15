@@ -124,7 +124,7 @@ multi-Z physical-size checklist.
    sparse-fill semantics without treating transport or decoding errors as fill.
 
 9. **Keep the core runtime focused.** Use established libraries for codecs,
-   containers, and transport rather than duplicating them. Core TIFF and
+   containers, and transport rather than duplicating them. Core TIFF, CZI and
    local/HTTP(S) Zarr operations must not require a JVM, viewer, segmentation
    framework, or optional S3 dependencies. Independent interoperability tests
    may use optional external consumers.

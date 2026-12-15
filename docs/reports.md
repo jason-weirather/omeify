@@ -23,6 +23,24 @@ writes. Explicit storage credentials are never copied to reports.
 
 See [the Zarr contract](ome_zarr.md) for publication, version, and capability limits.
 
+## CZI integration (0.25)
+
+CZI inspection has a separate `omeify.czi_inspect/1` record validated by
+`czi_inspection.schema.json`. It lists every native scene, its source coordinates,
+axes, shape, pixel types, compression, subblock count, native pyramid inventory,
+and file-level attachment names without decoding their payloads.
+Source coordinate scales keep the units reported by `czifile`; normalized Image
+and Dataset calibration is separately expressed in µm and seconds. The report
+states `raster_pixels_examined=false`. Inspection neither decodes raster pixels
+nor certifies that every acquisition is convertible.
+
+The file's XML appears only at detail level 3 and is diagnostic information,
+separate from minimized output metadata. It can contain identifiers and other
+source-specific text. Ordinary operation reports now accept `czi` as an input
+type; output records continue to describe the selected OME-TIFF or OME-Zarr writer.
+Scene selection uses a zero-based series ordinal of sorted native CZI scene IDs.
+See the [CZI guide](czi.md) for supported source and geometry limits.
+
 ## CLI presentation
 
 These rules apply equally to `convert`, `concat`, `mutate`, `crop`, and `extract-rgb`:
@@ -112,6 +130,7 @@ References resolve against packaged resources, never by fetching their `$id` URL
 | `rgb_extraction_report.schema.json` | RGB plane reconstruction with explicit conversion policy: `omeify.extract_rgb/1` |
 | `crop_provenance.schema.json` | Embedded crop geometry/provenance: `omeify.crop_provenance/3` |
 | `tiff_inspection.schema.json` | TIFF inspection: `schema_version="4.1"` |
+| `czi_inspection.schema.json` | Metadata-only native CZI scene inspection: `omeify.czi_inspect/1` |
 | `zarr_inspection.schema.json` | Zarr inspection, including discovery metadata snapshots: `omeify.zarr_inspect/2` |
 | `zarr_write_report.schema.json` | Zarr single-image/temporary writer: `omeify.zarr_write/1` |
 | `zarr_collection_report.schema.json` | Zarr collection writer report: `omeify.zarr_collection/1` |

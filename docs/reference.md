@@ -21,9 +21,11 @@ Existing Image methods below remain two-dimensional.
 
 ## Installation
 
-Omeify 0.22 requires **Python 3.11 or newer**. TIFF and Zarr support, including
-HTTP(S) Zarr reads, are ordinary dependencies, not separate installation modes.
-Keep legacy Python 3.10 environments on **0.21.0**. See
+Omeify 0.25 requires **Python 3.12 or newer** and **NumPy 2.1 or newer**.
+TIFF, CZI, and Zarr support, including HTTP(S) Zarr reads, are ordinary
+dependencies, not separate installation modes. Keep legacy Python 3.11 /
+NumPy 1.x environments on the **0.24.3** source revision and Python 3.10 on
+**0.21.0**. See
 [development and release checks](development.md) for supported test environments.
 
 From a repository checkout:
@@ -74,6 +76,7 @@ The TIFF-specific storage reference below continues to apply to TIFF output only
 | Akoya Fusion multiplex QPTIFF | `qptiff_fusion` | `CYX` planar | LZW |
 | Indica Labs/HALO mIF TIFF | `indica_mif` | `CYX` planar | LZW |
 | Planar OME-TIFF | `ome_tiff` | `CYX` or `YX` | LZW |
+| CZI scalar/multichannel scene | `czi` | `CYX` or `YX`; `TCZYX` or `TZYX` stack | LZW |
 
 Planar output uses one grayscale top-level IFD per physical plane,
 `SamplesPerPixel=1`, and `Interleaved=false`. Supported scalar dtypes are `uint8`, `uint16`,
@@ -88,6 +91,7 @@ Planar output uses one grayscale top-level IFD per physical plane,
 | Leica SCN brightfield/H&E | `scn_he` | `YXS` interleaved RGB | JPEG |
 | Single-page RGB TIFF or BigTIFF | `tiff_rgb` | `YXS` interleaved RGB | JPEG |
 | Interleaved RGB OME-TIFF | `ome_tiff` | `YXS` interleaved RGB | JPEG |
+| CZI uint8 RGB scene | `czi` | `YXS` interleaved RGB; `TZYXS` stack | JPEG |
 
 RGB output is restricted to interleaved `uint8` data with three contiguous samples. The OME model
 uses `SizeC=3`, one logical `Channel` with `SamplesPerPixel=3`, `Interleaved=true`, and one physical
@@ -97,6 +101,11 @@ OME-Zarr uses `--type ome_zarr` with the same image API, plus explicit `group`,
 Z and T selectors. Its output is not TIFF plane storage and uses the
 [Zarr profile](ome_zarr.md#canonical-output-profile). The `component` input profile
 and `AkoyaComponentTiffReader` are retired without a compatibility alias.
+
+CZI uses the same image/dataset interfaces with local scene-relative coordinates.
+It is an input format; outputs remain OME-TIFF or OME-Zarr. The [CZI guide](czi.md)
+defines scene numbering, calibration, missing-region handling, native RGB dtype
+limits, and unsupported acquisitions.
 
 Akoya QPTIFF names come only from direct `Name`/`Biomarker` fields in the
 recognized QPI description, with the namespace of that description. The mIF
@@ -417,7 +426,7 @@ omeify concat    Combine explicitly selected OME-TIFF Images into one OME-TIFF
 omeify mutate    Create an explicitly pixel-mutated OME-TIFF or OME-Zarr
 omeify crop      Export rectangles into an ordered OME image collection
 omeify extract-rgb  Recover uint8 interleaved RGB from three scalar color channels
-omeify inspect   Inspect TIFF or OME-Zarr structure and metadata
+omeify inspect   Inspect TIFF, CZI or OME-Zarr structure and metadata
 omeify version   Show package and dependency versions
 ```
 
