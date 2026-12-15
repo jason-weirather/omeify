@@ -152,6 +152,10 @@ class CziInspector:
                         parts.append(f"{axis}={value:g} {unit}" if value is not None
                                      else f"{axis}=invalid")
                     lines.append("    Declared spacing: " + ", ".join(parts))
+                if not all(scales.get(axis) is not None and scales[axis] > 0
+                           for axis in ("X", "Y")):
+                    lines.append("    XY calibration: unavailable or incomplete; "
+                                 "export requires a physical pixel-size override.")
                 for level in scene["levels"]:
                     lines.append(f"    Native level {level['index']}: {level['axes']} "
                                  f"{tuple(level['shape'])}; {level['subblock_count']} subblocks")

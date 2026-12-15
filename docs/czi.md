@@ -77,8 +77,13 @@ silently promoted. RGB samples are never inferred to be independent biomarkers.
 ## Calibration and metadata
 
 Recorded XY and Z distance scales are normalized from CZI meters to micrometers.
-Unknown scales remain unknown. Physical calibration can be supplied through the
-existing `--pixel-size-x`, `--pixel-size-y`, and `--pixel-size-unit` overrides.
+Missing, zero, negative, nonfinite, or nonnumeric distance declarations leave the
+corresponding physical axis unknown, without blocking pixel access. Invalid
+values are logged; conflicting positive declarations still fail. An invalid
+duplicate does not establish a usable scale. Both X and Y must be usable to
+supply an image pixel size. Export still requires physical XY calibration, either
+from the source or through the existing `--pixel-size-x`, `--pixel-size-y`, and
+`--pixel-size-unit` overrides. No physical length is invented.
 Multi-Z export follows the common rule: a positive physical Z spacing is required,
 or the caller must deliberately specify `--z-spacing-ordinal`. Supplying
 `--z-spacing-size` provides an explicit physical override in µm by default.

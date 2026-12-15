@@ -179,6 +179,7 @@ def _layout(image, *, base=None):
 
 def _calibration(root):
     scales = {}
+    invalid = set()
     if root is None:
         return scales, None
     for element in root.findall(".//Scaling/Items/Distance"):
@@ -188,12 +189,25 @@ def _calibration(root):
         text = element.findtext("Value")
         if text is None:
             continue
-        value = float(text) * 1e6  # CZI stores meters; DefaultUnitFormat is display only.
+        # CZI stores meters; DefaultUnitFormat is display only. Zero and other
+        # invalid values cannot establish a physical length, but do not invalidate
+        # the pixel raster. Leave the axis unknown and let the writer/operation
+        # enforce its calibration contract (including explicit overrides).
+        try:
+            value = float(text) * 1e6
+        except (ValueError, OverflowError):
+            invalid.add(name)
+            continue
         if not math.isfinite(value) or value <= 0:
-            raise ValueError(f"CZI {name} calibration must be positive and finite")
+            invalid.add(name)
+            continue
         if name in scales and not math.isclose(value, scales[name], rel_tol=1e-9):
             raise ValueError(f"Conflicting CZI {name} calibration declarations")
         scales[name] = value
+    for name in sorted(invalid):
+        # Do not silently prefer a usable declaration over an invalid duplicate.
+        scales.pop(name, None)
+        LOGGER.warning("CZI %s calibration is invalid; treating it as unknown", name)
     intervals = []
     for span in root.findall(".//Interval/TimeSpan"):
         text = span.findtext("Value")

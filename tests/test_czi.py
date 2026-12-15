@@ -427,10 +427,55 @@ def test_convert_preserves_every_tcz_plane_and_minimizes_metadata(tmp_path, outp
         assert dataset.axis_info("T").scale == pytest.approx(4)
 
 
-def test_missing_z_calibration_requires_an_explicit_export_decision(tmp_path):
+@pytest.mark.parametrize("pixel_size", (None, (0, 0), (0, .75), (-1, .75),
+                                         (float("nan"), .75), (.5, float("inf"))))
+@pytest.mark.parametrize("output_format", ("ome_tiff", "ome_zarr"))
+def test_unusable_xy_calibration_reads_and_explicit_override_exports(
+    tmp_path, pixel_size, output_format,
+):
+    path = tmp_path / "uncalibrated.czi"
+    expected = np.arange(17*19, dtype=np.uint16).reshape(17, 19)
+    write_czi(path, expected, axes="YX", pixel_size=pixel_size, tile_shape=(8, 11))
+    with CZIReader(path) as image:
+        assert image.pixel_size is None
+        np.testing.assert_array_equal(image.asarray().reshape(expected.shape), expected)
+    with open_dataset(path, input_type="czi") as dataset:
+        assert dataset.levels[0].plane_metadata.pixel_size is None
+    destination = tmp_path / ("result.ome.tif" if output_format == "ome_tiff"
+                              else "result.ome.zarr")
+    options = dict(input_type="czi", output_format=output_format,
+                   tile_size=16, pyramid_levels=0)
+    with pytest.raises(ValueError, match="pixel.size|calibration"):
+        convert(path, destination, **options)
+    assert not destination.exists()
+    size = PixelSize(.4, .6, "µm")
+    convert(path, destination, pixel_size=size, **options)
+    with open_dataset(destination, input_type=output_format) as dataset:
+        with dataset.plane() as image:
+            assert image.pixel_size == size
+            np.testing.assert_array_equal(image.asarray().reshape(expected.shape), expected)
+
+
+def test_zero_xy_cli_override_and_inspection(tmp_path):
+    path = tmp_path / "zero.czi"
+    write_czi(path, np.ones((17, 19), np.uint16), axes="YX", pixel_size=(0, 0))
+    destination = tmp_path / "calibrated.ome.tif"
+    runner = CliRunner()
+    result = runner.invoke(main, ["inspect", str(path)])
+    assert result.exit_code == 0, result.output
+    assert "XY calibration: unavailable or incomplete" in result.output
+    result = runner.invoke(main, ["convert", str(path), "--type", "czi", "-o",
+                                  str(destination), "--pixel-size-x", ".4",
+                                  "--pixel-size-y", ".6", "--tile-size", "16"])
+    assert result.exit_code == 0, result.output
+    assert destination.exists()
+
+
+@pytest.mark.parametrize("z_spacing_um", (None, 0))
+def test_missing_z_calibration_requires_an_explicit_export_decision(tmp_path, z_spacing_um):
     path = tmp_path / "ordinal.czi"
     expected = np.arange(3*17*19, dtype=np.uint16).reshape(3, 17, 19)
-    write_czi(path, expected, axes="ZYX", z_spacing_um=None, time_increment_s=None)
+    write_czi(path, expected, axes="ZYX", z_spacing_um=z_spacing_um, time_increment_s=None)
     destination = tmp_path / "ordinal.ome.tif"
     with open_dataset(path, input_type="czi") as dataset:
         assert dataset.axis_info("Z").scale is None
