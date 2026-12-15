@@ -611,9 +611,9 @@ an exhaustive pixel audit or proof of correct input interpretation, specimen
 quality, or physical microscope calibration. Keep original acquisition data,
 processing parameters, reports, and `omeify version --json` with the study.
 
-Both backends work in bounded image regions instead of loading the whole slide,
-but large TIFF pyramids need temporary scratch disk space. TIFF writes are
-staged and checked before atomic replacement, and Zarr creates a new verified
+Both backends work in bounded image regions. Omeify streams native tiles and
+their reduced levels into one unpublished BigTIFF without scratch rasters.
+TIFF writes are checked before atomic replacement, and Zarr creates a new verified
 store without replacing an existing directory. See [verification][verification],
 [TIFF I/O and failure behavior][io-behavior], and
 [Zarr safe writing](docs/ome_zarr.md#safe-writing-and-verification).

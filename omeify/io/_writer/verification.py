@@ -274,7 +274,7 @@ def _verify_pyramid_pixels(
     """Decode bounded samples at every level; compare lossless downsampling.
 
     JPEG samples are only decoded: a previously JPEG-encoded level is not the
-    uncompressed source from which the staged pyramid was constructed.
+    uncompressed source from which the pyramid was constructed.
     """
 
     checked = compared = plane_levels = 0

@@ -47,6 +47,20 @@ class ImagePlaneSource:
     def backing_paths(self) -> tuple[Path, ...]:
         return self._image.backing_paths
 
+    @property
+    def writer_read_workers(self) -> int:
+        return self._image._source.writer_read_workers
+
+    def clear_cache(self):
+        self._image._ensure_session(self._generation)
+        self._image.clear_cache()
+
+    def read_group(self, planes: range, bounds: tuple[int, int, int, int]):
+        """Keep one spatial request intact through the public Image boundary."""
+        self._image._ensure_session(self._generation)
+        pixels = self._image.read_region(*bounds, level=self._level, channels=tuple(planes))
+        return tuple(pixels) if self._metadata.axes == "CYX" else (pixels,)
+
     def plane_readers(self) -> list[ImagePlaneReader]:
         self._image._ensure_session(self._generation)
         return [ImagePlaneReader(self._image, i, level=self._level)

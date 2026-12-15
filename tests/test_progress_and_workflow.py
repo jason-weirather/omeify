@@ -19,9 +19,7 @@ from omeify import PixelSize
 from omeify.cli import main
 from omeify.cli_logging import CompactLogHandler
 from omeify.dtype_mutation import analyze_dtype_mutation
-from omeify.io._writer.pyramid import iter_downsampled_tiles, iter_tiles
 from omeify.io.ome_tiff_writer import OMETiffWriter
-from plane_fixture import ArrayPlaneReader
 from omeify.progress import ProgressLogger
 
 
@@ -54,44 +52,21 @@ def test_progress_logger_reports_start_periodic_progress_and_completion(caplog) 
     assert "ETA 00:01" in caplog.text
 
 
-def test_tile_iterators_emit_progress_without_changing_pixels(caplog) -> None:
+def test_stream_progress_includes_native_and_reduced_tiles(image_factory, tmp_path, caplog):
     data = np.arange(32 * 32, dtype=np.uint16).reshape(32, 32)
-
+    output = tmp_path / "nearest.ome.tif"
     with caplog.at_level(logging.INFO, logger="omeify.io._writer"):
-        tiles = list(
-            iter_tiles(
-                [ArrayPlaneReader(data)],
-                (1, 32, 32),
-                axes="CYX",
-                plane_count=1,
-                tile_size=16,
-                progress_label="Writing test tiles",
-            )
+        OMETiffWriter(output, tile_size=16, downsample="nearest", pyramid_levels=1).write(
+            image_factory(data, kind="multichannel", channel_names=["DAPI"],
+                          pixel_size=PixelSize(0.5, 0.5, "µm"), axes="YX")
         )
-
-    assert len(tiles) == 4
-    np.testing.assert_array_equal(tiles[0], data[:16, :16])
-    np.testing.assert_array_equal(tiles[-1], data[16:, 16:])
-    assert "Writing test tiles:   0%" in caplog.text
-    assert "Writing test tiles: 100%" in caplog.text
-
-    caplog.clear()
-    with caplog.at_level(logging.INFO, logger="omeify.io._writer"):
-        downsampled = list(
-            iter_downsampled_tiles(
-                [ArrayPlaneReader(data)],
-                (1, 16, 16),
-                axes="CYX",
-                plane_count=1,
-                tile_size=16,
-                method="nearest",
-                progress_label="Building test pyramid",
-            )
-        )
-
-    assert len(downsampled) == 1
-    np.testing.assert_array_equal(downsampled[0], data[::2, ::2])
-    assert "Building test pyramid: 100%" in caplog.text
+    events = [r.omeify_progress for r in caplog.records if hasattr(r, "omeify_progress")]
+    assert events[0]["completed"] == 0
+    assert events[-1]["completed"] == events[-1]["total"] == 5
+    with tifffile.TiffFile(output) as tiff:
+        base, reduced = tiff.series[0].levels
+        np.testing.assert_array_equal(base.asarray(), data)
+        np.testing.assert_array_equal(reduced.asarray(), data[::2, ::2])
 
 
 def test_writer_logs_pyramid_final_assembly_verification_and_cleanup(
@@ -132,17 +107,14 @@ def test_writer_logs_pyramid_final_assembly_verification_and_cleanup(
 
     expected_messages = (
         "Writer preflight",
-        "Building pyramid level 1/1",
-        "Writing final full-resolution base",
-        "Writing final pyramid level 1/1",
+        "Streaming image and pyramid",
         "Verifying OME metadata, TIFF layout, decoding, and spot values",
         "Installing verified output atomically",
-        "Temporary pyramid cache removed",
     )
     for message in expected_messages:
         assert message in caplog.text
     assert (
-        "Writing final full-resolution base: 100%"
+        "Streaming image and pyramid: 100%"
         in caplog.text
     )
 

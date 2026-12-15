@@ -295,7 +295,7 @@ def test_multi_series_prepares_independent_defaults_and_overrides(
     assert not writer.path.exists()
 
 
-def test_mixed_tile_sizes_reach_real_staging_and_final_ifds(image_factory, tmp_path):
+def test_mixed_tile_sizes_reach_streamed_pyramid_and_final_ifds(image_factory, tmp_path):
     """Exercise actual TIFF/pyramid machinery without JPEG or the public XML validator.
 
     This is an uncompressed engine test, not an end-to-end JPEG/schema test.

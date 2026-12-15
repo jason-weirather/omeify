@@ -351,7 +351,7 @@ Regular intrinsic Z/T origins are kept separately from acquisition measurements.
 
 TIFF uses the existing tiled BigTIFF writer engine, one full-resolution IFD per
 T/C/Z plane, and each plane's XY SubIFDs. Lazy plane-reader sequences bound live
-handles. Existing compression, ICC handling, float precision, scratch, metadata
+handles. Existing compression, ICC handling, float precision, streaming, metadata
 validation and atomic-publication rules are reused. Multi-file output is absent.
 
 Zarr writes fresh NGFF 0.5/Zarr v3 arrays with explicit stored `tczyx` axes and

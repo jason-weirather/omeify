@@ -238,7 +238,7 @@ class _ConcatCommand(click.Command):
 @click.option("--pyramid-levels", type=click.IntRange(min=0), default=None,
               help="Output reduced levels; rebuilt, not copied from the inputs.")
 @click.option("--cache-directory", type=click.Path(file_okay=False, path_type=Path),
-              default=None, help="Temporary pyramid scratch directory.")
+              default=None, help="TIFF compatibility directory. Streaming needs no raster scratch.")
 @click.option("--workers", type=click.IntRange(min=1), default=None,
               help="Maximum TIFF encoding workers.")
 @click.option("--output-json", type=click.Path(dir_okay=False, path_type=Path),
@@ -407,7 +407,7 @@ def _ordered_cli_channels(selected_channels, named_channels):
 @click.option(
     "--cache-directory",
     type=click.Path(file_okay=False, path_type=Path),
-    help="Directory for temporary rebuilt pyramid levels.",
+    help="TIFF compatibility directory. Streaming needs no raster scratch.",
 )
 @click.option(
     "--compression",
@@ -674,7 +674,7 @@ def convert_command(
 @click.option(
     "--cache-directory",
     type=click.Path(file_okay=False, path_type=Path),
-    help="Directory for temporary rebuilt pyramid levels.",
+    help="TIFF compatibility directory. Streaming needs no raster scratch.",
 )
 @click.option(
     "--compression",
@@ -884,7 +884,8 @@ def mutate_command(
               help="Default: TIFF 512 RGB / 1024 scalar, Zarr 512; must be divisible by 16.")
 @click.option("--pyramid-levels", type=click.IntRange(min=0), default=None)
 @click.option("--workers", type=click.IntRange(min=1), default=None)
-@click.option("--cache-directory", type=click.Path(file_okay=False, path_type=Path), default=None)
+@click.option("--cache-directory", type=click.Path(file_okay=False, path_type=Path),
+              default=None, help="TIFF compatibility directory. Streaming needs no raster scratch.")
 @click.option("--overwrite/--no-overwrite", default=True, show_default=True)
 @click.option("-v", "--verbose", count=True,
               help="-v: compact progress; -vv: diagnostic logs; -vvv: full operation report.")
@@ -1013,7 +1014,7 @@ def crop_command(
 @click.option("--workers", type=click.IntRange(min=1), default=None,
               help="Output encoding workers.")
 @click.option("--cache-directory", type=click.Path(file_okay=False, path_type=Path),
-              default=None, help="TIFF-only temporary pyramid directory.")
+              default=None, help="TIFF compatibility directory. Streaming needs no raster scratch.")
 @click.option("--pixel-size-x", type=click.FloatRange(min=0, min_open=True), default=None)
 @click.option("--pixel-size-y", type=click.FloatRange(min=0, min_open=True), default=None)
 @click.option("--pixel-size-unit", type=str, default=None)

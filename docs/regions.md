@@ -48,7 +48,7 @@ Physical pixel calibration is preserved and remains required for export.
 `--pixel-size-x`, `--pixel-size-y`, and optionally `--pixel-size-unit` supply an
 explicit override. Declare a categorical OME series with `--labels` so the
 writer uses lossless storage and nearest-neighbor pyramids. Labels are not
-renumbered. Storage, scratch, workers, and verbosity options appear in `crop --help`.
+renumbered. Storage, workers, and verbosity options appear in `crop --help`.
 
 
 ### Select and rename channels while cropping

@@ -361,7 +361,17 @@ Repeated reads, overlaps, reordered requests, and channel subsets must agree.
 Coordinate-stable randomness, necessary filter halos, neighbor contributions,
 and retained unmixing contributors are the provider's responsibility. Saving and
 restoring specimen truth also belongs to the simulator, not this I/O interface.
-Writers may request pixels repeatedly during pyramid construction and verification.
+The TIFF writer can request a group of channels in a single spatial read.
+It traverses adjacent quadrants together and reduces pixels before lossy encoding.
+Providers must still support repeated requests, including verification samples.
+
+By default the TIFF writer calls the source on the calling thread. A procedural
+`ImageSource` can declare `writer_read_workers = 4` to allow up to four
+concurrent regional reads during construction. Opt in only if the entire
+source graph is safe under concurrent reads. The writer also caps this by
+`max_workers`, limits pending requests and waits for workers before clearing
+caches or returning. Wrappers can conservatively retain serial reads. Encoding
+has its own bounded worker pool.
 
 The contract promises regional requests, not inexpensive generation by an arbitrary
 backend. It does not impose a global cache, simulator worker pool, thread-safety
@@ -552,7 +562,7 @@ the existing value. Known level scales are recalibrated; unknown scales stay
 unknown. It does not infer or remove missing experimental information.
 
 Writers take storage settings: compression, tiling, pyramid count, workers and
-output precision. TIFF additionally has scratch-location, Software-tag, UUID
+output precision. TIFF additionally has Software-tag, UUID
 and overwrite options; Zarr has new-directory publication, not store replacement.
 Image axes, dtype, channel names and calibration belong to the Image. Writing an
 uncalibrated image fails; dtype conversion and intensity normalization are not
@@ -589,8 +599,9 @@ with MultichannelImage.from_array(array, axes="CYX", pixel_size=size) as image:
 Writers borrow images and leave them open on success or failure. They may evict
 source decode caches between passes; eviction must not change pixels or close
 resources. Source pyramids are rebuilt from the selected input level, not copied.
-Temporary reduced TIFFs still consume scratch space; Zarr builds its pyramid
-inside the staged output store. Bounded RAM does not mean no temporary files.
+TIFF streams its pyramid into the unpublished output file. Zarr builds its
+pyramid inside the staged output store. Allow disk space for that output
+while an existing destination is still present.
 
 Within each output backend, single-image and heterogeneous writers share the
 encoder, metadata validation and publication policy. Both backends share image

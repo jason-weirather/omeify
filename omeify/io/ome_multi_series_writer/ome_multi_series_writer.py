@@ -38,7 +38,7 @@ class OMEMultiSeriesWriter:
     This public writer deliberately exposes a different input contract from
     :class:`~omeify.OMETiffWriter`: every OME Image may have its own dtype,
     image type, channel vocabulary, compression, and downsampling policy.
-    Both writers delegate source validation, pyramid staging, TIFF encoding,
+    Both writers delegate source validation, pyramid streaming, TIFF encoding,
     verification primitives, and atomic installation to the same internal
     writer engine.
 

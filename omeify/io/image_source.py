@@ -28,6 +28,10 @@ class ImageSource(_SourceSession, ABC):
     during an open observation. ``close`` is idempotent; re-open starts a new session.
     """
 
+    # Opt in only if concurrent regional calls are safe for the entire backing
+    # graph. Ordinary sources run synchronously on the writer's calling thread.
+    writer_read_workers: int = 1
+
     _closed_message = "Image source is closed; use 'with' or open()"
 
     def __init__(self, metadata: ImageMetadata | None = None) -> None:

@@ -463,8 +463,7 @@ omeify convert input.qptiff --output output.ome.tif \
   --type qptiff_mif \
   --compression LZW \
   --tile-size 1024 \
-  --downsample mean \
-  --cache-directory /fast/scratch
+  --downsample mean
 ```
 
 Akoya Fusion multiplex QPTIFF, preferring `Biomarker` and falling back to `Name`:
@@ -625,7 +624,7 @@ Common conversion options:
 --tile-size N              TIFF: 512 RGB / 1024 scalar; Zarr: 512
 --pyramid-levels N         Exact reduced-level count; automatic when omitted
 --downsample METHOD        mean or nearest
---cache-directory PATH     TIFF-only temporary pyramid scratch location
+--cache-directory PATH     TIFF compatibility directory (no raster scratch)
 --workers N                Writer workers (backend-specific encoding/concurrency)
 --omit-uuid                TIFF-only omission of optional OME root UUID
 --output-json FILE|-        Write the complete report, or JSON-only stdout
@@ -680,8 +679,7 @@ assuming all series share one source coordinate frame.
 
 The destination is checked against all input paths, symlinks and hard links;
 `--no-overwrite` refuses preexisting outputs, while default TIFF replacement
-is atomic after validation. `--cache-directory` controls temporary pyramid
-storage, `--tile-size`/`--pyramid-levels`/`--workers` customize construction,
+is atomic after validation. `--tile-size`/`--pyramid-levels`/`--workers` customize construction,
 `--output-json FILE|-` exports the existing multi-series report, and `-v`
 controls progress. There is no separate runtime or new dependency.
 
@@ -1062,7 +1060,6 @@ report = convert(
     rename_channels_by="name",
     compression="LZW",
     tile_size=1024,
-    cache_directory="/fast/scratch",
 )
 ```
 
@@ -1271,10 +1268,10 @@ prepared-image model and use one shared writer engine for:
 2. compression normalization and JPEG alignment checks
 3. image-type-specific lossy-compression policy enforcement
 4. pyramid shape planning
-5. bounded temporary pyramid construction
+5. grouped native reads and bounded incremental pyramid reduction
 6. tiled BigTIFF base and SubIFD encoding
 7. common container, storage, decoding, and lossless spot-value verification
-8. temporary scratch cleanup
+8. cleanup of partial output on failure
 9. atomic installation of the verified output
 
 The public writers differ only where their contracts require it: input modeling, generated OME
@@ -1346,14 +1343,28 @@ have separate cache, staging and no-replace publication rules.
 Full-resolution sources are read through bounded strips or tiles. ICC transforms
 operate on RGB regions with a compiled LittleCMS transform, never by materializing
 a whole-slide RGB array. Omeify does not materialize a
-whole slide merely to convert or write it. Temporary reduced levels are uncompressed tiled BigTIFF
-files built one level at a time. Peak RAM is governed primarily by a small number of image tiles
-plus the largest source segment decoded by tifffile.
+whole slide merely to convert or write it.
 
-A complete 2x pyramid requires temporary disk space of approximately one third of the uncompressed
-base raster. Multi-series output stages the reduced levels for every series, so scratch planning
-must account for their combined uncompressed pyramid footprint. Use `cache_directory=` or
-`--cache-directory` to place that work on an appropriate local disk.
+The engine visits spatial quadrants together, reducing each tile into its
+parent before discarding the pixels. Means and nearest-neighbor sampling
+use only valid pixels, before any JPEG encoding. Native and reduced payloads
+can be physically interleaved. Standard IFDs, SubIFDs and row-major tile
+indexes retain logical channel and resolution order. The writer reopens and
+checks every tile offset and byte count, then verifies decoded samples.
+
+One construction traversal covers each native plane. Wide 2D images can be
+split into channel groups. The 64 MiB grouping target covers tile pixels for
+active levels and read-ahead, with one plane as the minimum. It excludes source
+reads, returned copies, codec and reduction buffers, queued encoding tasks and
+TIFF metadata. Active index tables use 16 bytes per tile in the current group,
+plus tifffile's own metadata. This is not a process memory limit. Dataset
+stacks stream one physical plane at a time. Verification can reread samples.
+
+There are no temporary native or reduced raster files. TIFF still accepts
+`cache_directory=` and `--cache-directory` and creates the requested directory
+for compatibility. It no longer stores pyramid pixels there. Budget space on
+the destination filesystem for the entire encoded file, including reductions
+and any existing output kept until replacement.
 
 Final output is written to a temporary file beside the destination. The writer validates OME
 metadata before construction, checks the temporary TIFF's structure and bounded raster samples
@@ -1364,7 +1375,7 @@ With `overwrite=True`, installation atomically replaces the destination. With `o
 (or CLI `--no-overwrite`), installation uses an atomic same-filesystem hard link and refuses any
 existing destination entry, including a dangling symlink or a file created by another writer
 during processing. On a filesystem without hard-link support this mode fails rather than falling
-back to a race-prone replacement or non-atomic copy. Temporary output and pyramid scratch are
+back to a race-prone replacement or non-atomic copy. The temporary output is
 cleaned up on these failures.
 
 Grayscale TIFF segment decoding preserves singleton spatial axes, including one-row strips and
