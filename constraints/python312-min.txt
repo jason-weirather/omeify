@@ -2,7 +2,7 @@
 # Install with pip -c constraints/python312-min.txt '.[dev]'.
 # Required TIFF, CZI and Zarr tests use their real dependencies in this lane.
 numpy==2.1.0
-tifffile==2024.8.30
+tifffile==2026.11.12
 imagecodecs==2026.11.11
 czifile==2026.12.12
 zarr==3.1.3

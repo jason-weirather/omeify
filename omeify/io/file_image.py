@@ -2,12 +2,16 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from omeify.inspection import TiffInspector
 
 from ._tiff_sources.base import TiffSource
 from .base import Image
+
+if TYPE_CHECKING:
+    from omeify.czi_inspection import CziInspector
+    from omeify.ndpi_inspection import NdpisInspector
 
 
 class FileImage(Image):
@@ -50,7 +54,7 @@ class FileImage(Image):
         self._ensure_open()
         return "big" if self._file_source._tiff.byteorder == ">" else "little"
 
-    def inspect(self) -> TiffInspector:
+    def inspect(self) -> TiffInspector | NdpisInspector | CziInspector:
         """Return file diagnostics using the current handle; never read image pixels."""
         self._ensure_open()
         return self._file_source.inspect()

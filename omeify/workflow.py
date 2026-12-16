@@ -17,6 +17,14 @@ ChannelRenameMapping = Mapping[str, str] | Mapping[int, str]
 LOGGER = logging.getLogger(__name__)
 
 
+def input_paths(path: str | Path, input_type: str) -> tuple[str | Path, ...]:
+    """Protect all members, including unselected channels, before any writes."""
+    if input_type == "ndpis":
+        from .io.ndpis import read_ndpis
+        return (path, *read_ndpis(path))
+    return (path,)
+
+
 def validate_image_paths(
     input_path: str | Path,
     output_path: str | Path,
@@ -43,10 +51,11 @@ def validate_image_paths(
     output_file = Path(output_path)
     if not is_remote(input_file) and paths_alias(input_file, output_file):
         raise ValueError("Input and output must be different paths")
+    protected = input_paths(input_file, input_type)
     if output_format == "ome_zarr":
-        preflight_directory(output_file, protected=(input_file,))
+        preflight_directory(output_file, protected=protected)
     else:
-        check_output_path(output_file, protected=(input_file,), overwrite=overwrite)
+        check_output_path(output_file, protected=protected, overwrite=overwrite)
     return input_file, output_file
 
 
@@ -250,9 +259,13 @@ def build_input_report(
         for channel in reader.channels
     ]
     from .io.ome_zarr.store import store_size
+    from .io.vendor_tiff_readers import NDPISReader
+    size = None if hasattr(reader, "ngff_version") else store_size(input_file)
+    if isinstance(reader, NDPISReader):
+        size = sum(path.stat().st_size for path in reader.backing_paths)
     report: dict[str, object] = {
         "path": str(input_file),
-        "size_bytes": None if hasattr(reader, "ngff_version") else store_size(input_file),
+        "size_bytes": size,
         "type_description": reader.input_type_description,
         "dtype": reader.dtype.name,
         "shape": list(reader.native_shape),

@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jason-weirather/omeify/schemas/ndpis_inspection.schema.json",
+  "title": "omeify Hamamatsu NDPIS channel set inspection",
+  "description": "Metadata-only channel set and structural TIFF inspections in ImageN order. An empty series list indicates a metadata validation failure. size_bytes includes the set file and all declared members.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "path", "format", "focus_offsets_nm", "size_bytes", "detail", "series", "members", "diagnostics", "raster_pixels_examined"],
+  "properties": {
+    "schema": {"const": "omeify.ndpis_inspect/1"},
+    "path": {"type": "string"},
+    "format": {"const": "NDPIS"},
+    "focus_offsets_nm": {"oneOf": [{"type": "null"}, {"$ref": "tiff_inspection.schema.json#/$defs/focusOffsets"}]},
+    "size_bytes": {"type": "integer", "minimum": 0},
+    "detail": {"type": "integer", "minimum": 0, "maximum": 3},
+    "series": {"type": "array", "maxItems": 1, "items": {"$ref": "#/$defs/series"}},
+    "members": {
+      "type": "array", "minItems": 1,
+      "items": {"$ref": "tiff_inspection.schema.json"}
+    },
+    "diagnostics": {"type": "array", "items": {"type": "string"}},
+    "raster_pixels_examined": {"const": false}
+  },
+  "$defs": {
+    "level": {
+      "type": "object", "additionalProperties": false,
+      "required": ["index", "axes", "shape", "dtype"],
+      "properties": {
+        "index": {"type": "integer", "minimum": 0},
+        "axes": {"type": "string"},
+        "shape": {"oneOf": [{"type": "null"}, {"$ref": "tiff_inspection.schema.json#/$defs/shape"}]},
+        "dtype": {"type": "string"}
+      }
+    },
+    "series": {
+      "type": "object", "additionalProperties": false,
+      "required": ["index", "axes", "shape", "dtype", "channel_names", "physical_size", "level_count", "is_pyramidal", "levels", "pyramid", "ndpi"],
+      "properties": {
+        "index": {"const": 0},
+        "axes": {"type": "string"},
+        "shape": {"$ref": "tiff_inspection.schema.json#/$defs/shape"},
+        "dtype": {"type": "string"},
+        "channel_names": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "physical_size": {"oneOf": [{"type": "null"}, {"$ref": "tiff_inspection.schema.json#/$defs/physicalSize"}]},
+        "level_count": {"type": "integer", "minimum": 1},
+        "is_pyramidal": {"type": "boolean"},
+        "levels": {"type": "array", "items": {"$ref": "#/$defs/level"}},
+        "pyramid": {"$ref": "tiff_inspection.schema.json#/$defs/pyramidAssessment"},
+        "ndpi": {"$ref": "tiff_inspection.schema.json#/$defs/ndpi"}
+      }
+    }
+  }
+}

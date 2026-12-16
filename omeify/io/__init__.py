@@ -17,6 +17,8 @@ from .vendor_tiff_readers import (
     AperioSVSReader,
     IndicaMIFTiffReader,
     LeicaSCNHEReader,
+    NDPIReader,
+    NDPISReader,
 )
 
 __all__ = [
@@ -39,6 +41,8 @@ __all__ = [
     "ImageSource",
     "IndicaMIFTiffReader",
     "LeicaSCNHEReader",
+    "NDPIReader",
+    "NDPISReader",
     "LabelImage",
     "MultichannelImage",
     "OMEImageSeries",

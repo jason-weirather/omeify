@@ -18,7 +18,7 @@ from omeify.terminal import escape_terminal
 from omeify.utils.miti_header_validator import validate_miti_ome_tiff_header
 
 _INSPECTION_SCHEMA_RESOURCE = "omeify.schemas/tiff_inspection.schema.json"
-_INSPECTION_SCHEMA_VERSION = "4.1"
+_INSPECTION_SCHEMA_VERSION = "4.2"
 _DEFAULT_DETAIL = 1
 _DEFAULT_MAX_TEXT_LENGTH = 240
 _MAX_XML_CHILDREN = 100
@@ -686,6 +686,30 @@ def _format_physical_size(physical: dict[str, Any] | None) -> str | None:
     return ", ".join(values)
 
 
+def _series_tree(
+    series: dict[str, Any], *, label: str | None = None, max_text_length: int | None = None,
+) -> _TreeNode:
+    """Shared series heading, channels and physical XY across storage backends."""
+    if label is None:
+        label = f" {series['name']!r}" if series.get("name") else ""
+    count = series["level_count"]
+    levels = f"{count} levels" if count else "levels unavailable"
+    if count == 1:
+        levels = "1 level"
+    node = _TreeNode(
+        f"Series {series['index']}{label}: {series['axes']} {series['dtype']} "
+        f"({_format_shape(series['shape'])}), {levels}"
+    )
+    names = series["channel_names"]
+    if names:
+        preview, _ = _truncate_text(", ".join(names), max_text_length)
+        node.children.append(_TreeNode(f"Channels ({len(names)}): {preview}"))
+    physical = _format_physical_size(series.get("physical_size"))
+    if physical:
+        node.children.append(_TreeNode(f"Physical pixel size: {physical}"))
+    return node
+
+
 def _render_tree(root: _TreeNode) -> str:
     lines = [escape_terminal(root.label, multiline=True)]
 
@@ -814,13 +838,13 @@ def _pyramid_tree(check: dict[str, Any]) -> _TreeNode:
         if issue.get("declared_downsample_yx") is not None:
             factors = ", ".join(f"{value:.9g}" for value in issue["declared_downsample_yx"])
             evidence.append(f"declared native sampling step YX=({factors})")
-        for field, description in (
+        for key, description in (
             ("effective_downsample_yx", "effective nominal sampling step YX"),
             ("declared_pixel_size_um_yx", "written pixel size YX (µm; example copied pair)"),
             ("effective_pixel_size_um_yx", "effective nominal pixel size YX (µm)"),
         ):
-            if issue.get(field) is not None:
-                values = ", ".join(f"{value:.9g}" for value in issue[field])
+            if issue.get(key) is not None:
+                values = ", ".join(f"{value:.9g}" for value in issue[key])
                 evidence.append(f"{description}=({values})")
         if evidence:
             node.children.append(_TreeNode("; ".join(evidence)))
@@ -945,6 +969,12 @@ class TiffInspector:
             for index, item in enumerate(series_collection)
         ]
 
+        vendor = {}
+        if "ndpi" in flags:
+            from .ndpi_inspection import annotate_ndpi
+
+            vendor = annotate_ndpi(tiff, series, warnings)
+
         try:
             size_bytes = self.file_path.stat().st_size
         except OSError:
@@ -953,6 +983,7 @@ class TiffInspector:
         return {
             "schema": _INSPECTION_SCHEMA_RESOURCE,
             "schema_version": _INSPECTION_SCHEMA_VERSION,
+            "raster_pixels_examined": False,
             "detail": self.detail,
             "file": {
                 "path": str(self.file_path),
@@ -965,6 +996,7 @@ class TiffInspector:
                 "flags": flags,
                 "series_count": len(series_collection),
                 "top_level_ifd_count": len(tiff.pages),
+                **vendor,
             },
             "ome": ome,
             "series": series,
@@ -991,10 +1023,17 @@ class TiffInspector:
         return json.dumps(self.report, indent=indent, ensure_ascii=False)
 
     def render_text(self, *, show_miti: bool = False) -> str:
-        report = self.report
+        rendered = _render_tree(self._tree(self.report))
+        return rendered + "\n\n" + self.render_miti_table() if show_miti else rendered
+
+    @staticmethod
+    def _tree(report: dict[str, Any]) -> _TreeNode:
+        detail = report["detail"]
         file_info = report["file"]
         root = _TreeNode(file_info["name"])
         container = "BigTIFF" if file_info["is_bigtiff"] else "classic TIFF"
+        if "ndpi" in file_info["flags"]:
+            container = "NDPI extended offsets"
         flags = f"; flags: {', '.join(file_info['flags'])}" if file_info["flags"] else ""
         root.children.append(
             _TreeNode(
@@ -1022,7 +1061,7 @@ class TiffInspector:
             miti_node = _TreeNode(
                 f"MITI header profile: {str(miti['status']).upper()}"
             )
-            if self.detail >= 1:
+            if detail >= 1:
                 if miti["missing_fields"]:
                     missing_node = _TreeNode(
                         f"Missing fields ({len(miti['missing_fields'])})"
@@ -1044,7 +1083,7 @@ class TiffInspector:
                     )
                     miti_node.children.append(extra_node)
             ome_node.children.append(miti_node)
-            if self.detail >= 1:
+            if detail >= 1:
                 for image in ome["images"]:
                     size = image["size"]
                     dimensions = (
@@ -1072,26 +1111,11 @@ class TiffInspector:
             root.children.append(ome_node)
 
         for series in report["series"]:
-            name = f" {series['name']!r}" if series.get("name") else ""
-            pyramid = (
-                f", {series['level_count']} levels"
-                if series["is_pyramidal"]
-                else ", 1 level"
-            )
-            series_node = _TreeNode(
-                f"Series {series['index']}{name}: {series['axes']} {series['dtype']} "
-                f"({_format_shape(series['shape'])}){pyramid}"
-            )
-            if series["channel_names"]:
-                series_node.children.append(
-                    _TreeNode(
-                        f"Channels ({len(series['channel_names'])}): "
-                        + ", ".join(series["channel_names"])
-                    )
-                )
-            physical = _format_physical_size(series.get("physical_size"))
-            if physical:
-                series_node.children.append(_TreeNode(f"Physical pixel size: {physical}"))
+            series_node = _series_tree(series)
+            if "ndpi" in series:
+                from .ndpi_inspection import ndpi_tree
+
+                series_node.children.append(ndpi_tree(series["ndpi"]))
             tiff_resolution = _format_physical_size(
                 series.get("tiff_resolution_pixel_size")
             )
@@ -1103,10 +1127,10 @@ class TiffInspector:
             )
 
             calibration = report["calibration"]["series"][series["index"]]
-            series_node.children.append(_calibration_tree(calibration, detail=self.detail))
+            series_node.children.append(_calibration_tree(calibration, detail=detail))
             series_node.children.append(_pyramid_tree(series["pyramid"]))
 
-            if self.detail >= 1:
+            if detail >= 1:
                 for level in series["levels"]:
                     excluded = (
                         "; excluded from normal reads"
@@ -1117,7 +1141,7 @@ class TiffInspector:
                         f"({_format_shape(level['shape'])}), "
                         f"{level['page_count']} page/frame entries{excluded}"
                     )
-                    if self.detail >= 2:
+                    if detail >= 2:
                         for page in level["pages"]:
                             if page["tile_shape"]:
                                 layout = (
@@ -1141,7 +1165,7 @@ class TiffInspector:
                                         f"({_format_shape(frame['shape'])})"
                                     )
                                 )
-                            if self.detail >= 3:
+                            if detail >= 3:
                                 if page["description"] is not None:
                                     description = page["description"]
                                     page_node.children.append(
@@ -1167,8 +1191,7 @@ class TiffInspector:
             warning_node = _TreeNode(f"Warnings ({len(report['warnings'])})")
             warning_node.children.extend(_TreeNode(item) for item in report["warnings"])
             root.children.append(warning_node)
-        rendered = _render_tree(root)
-        return rendered + "\n\n" + self.render_miti_table() if show_miti else rendered
+        return root
 
     def render_miti_table(self) -> str:
         """Describe actual allowlisted OME header fields; no image pixels are read."""

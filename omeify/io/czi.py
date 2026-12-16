@@ -177,11 +177,12 @@ def _layout(image, *, base=None):
     return _Layout(image, entries, bounds, origin, tuple(shape), scale_yx)
 
 
-def _calibration(root):
+def _spatial_scales(root, *, warn=True):
+    """Normalize the same XY/Z distance declarations for readers and diagnostics."""
     scales = {}
     invalid = set()
     if root is None:
-        return scales, None
+        return scales
     for element in root.findall(".//Scaling/Items/Distance"):
         name = element.get("Id")
         if name not in {"X", "Y", "Z"}:
@@ -207,7 +208,15 @@ def _calibration(root):
     for name in sorted(invalid):
         # Do not silently prefer a usable declaration over an invalid duplicate.
         scales.pop(name, None)
-        LOGGER.warning("CZI %s calibration is invalid; treating it as unknown", name)
+        if warn:
+            LOGGER.warning("CZI %s calibration is invalid; treating it as unknown", name)
+    return scales
+
+
+def _calibration(root):
+    scales = _spatial_scales(root)
+    if root is None:
+        return scales, None
     intervals = []
     for span in root.findall(".//Interval/TimeSpan"):
         text = span.findtext("Value")

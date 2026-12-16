@@ -18,6 +18,8 @@ from .io import (
     ImageSource,
     IndicaMIFTiffReader,
     LeicaSCNHEReader,
+    NDPIReader,
+    NDPISReader,
     LabelImage,
     MultichannelImage,
     OMEImageSeries,
@@ -34,11 +36,13 @@ from .mutation import mutate
 from .rgb_extraction import extract_rgb, probe_rgb
 from .zarr_inspection import ZarrInspector
 from .czi_inspection import CziInspector
+from .ndpi_inspection import NdpisInspector
 
 __all__ = [
     "DEFAULT_CACHE_BYTES",
     "CZIReader",
     "CziInspector",
+    "NdpisInspector",
     "ZarrInspector",
     "OMEZarrReader",
     "OMEZarrLabelReader",
@@ -57,6 +61,8 @@ __all__ = [
     "ImageSource",
     "IndicaMIFTiffReader",
     "LeicaSCNHEReader",
+    "NDPIReader",
+    "NDPISReader",
     "LabelImage",
     "MultichannelImage",
     "OMEImageSeries",

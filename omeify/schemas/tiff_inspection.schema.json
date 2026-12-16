@@ -8,6 +8,7 @@
   "required": [
     "schema",
     "schema_version",
+    "raster_pixels_examined",
     "detail",
     "file",
     "ome",
@@ -19,8 +20,9 @@
     "schema": {
       "const": "omeify.schemas/tiff_inspection.schema.json"
     },
+    "raster_pixels_examined": {"const": false},
     "schema_version": {
-      "const": "4.1"
+      "const": "4.2"
     },
     "detail": {
       "type": "integer",
@@ -165,6 +167,11 @@
         }
       }
     },
+    "focusOffsets": {
+      "type": "array", "minItems": 1, "uniqueItems": true,
+      "description": "NDPI Z-index order in nanometers, null for a single unknown focus.",
+      "items": {"type": ["integer", "null"]}
+    },
     "file": {
       "type": "object",
       "additionalProperties": false,
@@ -221,6 +228,7 @@
           "type": "integer",
           "minimum": 0
         },
+        "focus_offsets_nm": {"$ref": "#/$defs/focusOffsets"},
         "top_level_ifd_count": {
           "type": "integer",
           "minimum": 0
@@ -829,6 +837,31 @@
         }
       }
     },
+    "ndpi": {
+      "type": "object", "additionalProperties": false,
+      "description": "Logical image selected from the physical NDPI storage.",
+      "required": ["image_type", "axes", "shape", "magnifications", "focus_nm", "channels"],
+      "properties": {
+        "image_type": {"enum": ["rgb", "multichannel"]},
+        "axes": {"enum": ["YX", "YXS", "CYX"]},
+        "shape": {"$ref": "#/$defs/shape"},
+        "magnifications": {"type": "array", "items": {"type": "number", "exclusiveMinimum": 0}},
+        "focus_nm": {"type": ["integer", "null"]},
+        "channels": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["name", "capture_mode", "emission_nm", "sample"],
+            "properties": {
+              "name": {"type": "string", "minLength": 1},
+              "capture_mode": {"type": ["integer", "null"], "minimum": 0},
+              "emission_nm": {"type": ["number", "null"], "minimum": 0},
+              "sample": {"enum": ["R", "G", "B", null]}
+            }
+          }
+        }
+      }
+    },
     "series": {
       "type": "object",
       "additionalProperties": false,
@@ -908,6 +941,7 @@
             }
           ]
         },
+        "ndpi": {"$ref": "#/$defs/ndpi"},
         "pyramid": {
           "$ref": "#/$defs/pyramidAssessment"
         },

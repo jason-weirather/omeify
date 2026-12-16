@@ -5,16 +5,49 @@ import threading
 from typing import Protocol, runtime_checkable
 
 import numpy as np
+import tifffile
 
 from .read_cache import DEFAULT_CACHE_BYTES, CacheNamespace, ReadCache
-import tifffile
+
+# The cache limits retained data, not allocations for an individual decode.
+# In particular, falling back to a single strip without a usable NDPI JPEG
+# restart index must not turn a small region read into a whole-slide decode.
+_NDPI_SEGMENT_LIMIT = 128 * 1024 * 1024
+
+
+def validate_ndpi_segments(page: tifffile.TiffPage) -> None:
+    """Check tifffile's resolved segment grid, including virtual JPEG tiles."""
+    label = f"NDPI IFD {page.index}"
+    if 65426 in page.tags and not page.jpegheader:
+        raise ValueError(f"{label}: unusable JPEG restart index (McuStarts)")
+    height, width = int(page.imagelength), int(page.imagewidth)
+    if page.is_tiled:
+        rows, cols = int(page.tilelength), int(page.tilewidth)
+    else:
+        rows, cols = min(int(page.rowsperstrip or height), height), width
+    if min(height, width, rows, cols) <= 0:
+        raise ValueError(f"{label}: invalid segment dimensions")
+    expected = ((height + rows - 1) // rows) * ((width + cols - 1) // cols)
+    offsets, counts = page.dataoffsets, page.databytecounts
+    if len(offsets) != expected or len(counts) != expected:
+        raise ValueError(f"{label}: expected {expected} segments for the image grid")
+    if int(page.compression) == 7 and max(rows, cols) > 65535:
+        raise ValueError(f"{label}: oversized JPEG segment without a usable restart index")
+    decoded_bytes = rows * cols * int(page.samplesperpixel) * np.dtype(page.dtype).itemsize
+    if decoded_bytes > _NDPI_SEGMENT_LIMIT or max(counts) > _NDPI_SEGMENT_LIMIT:
+        raise ValueError(f"{label}: segment exceeds the 128 MiB regional decode limit")
+    size = page.parent.filehandle.size
+    for offset, count in zip(offsets, counts, strict=True):
+        if offset <= 0 or count <= 0 or offset + count > size:
+            raise ValueError(f"{label}: invalid segment offset or byte count")
 
 
 def validate_rgb_page(page: tifffile.TiffPage, *, context: str = "TIFF page") -> None:
     """Require an interleaved representation whose decoder yields RGB samples.
 
     TIFF sample count alone does not establish color meaning. Tifffile converts
-    YCbCr to RGB on its JPEG decode path, not on its raw/Deflate/LZW paths.
+    YCbCr to RGB on its JPEG decode path. Hamamatsu JPEG XR also decodes
+    to RGB despite a YCbCr tag. Raw/Deflate/LZW do not convert color.
     No general color conversion or ICC transform is performed here. This check
     reads directory metadata only and is also applied to advertised SubIFDs.
     """
@@ -31,10 +64,16 @@ def validate_rgb_page(page: tifffile.TiffPage, *, context: str = "TIFF page") ->
         raise ValueError(f"RGB input requires three contiguous samples without extras; {details}")
     # These codecs use tifffile's explicit JPEG colorspace/outcolorspace path.
     jpeg_ycbcr = photometric == 6 and compression in {7, 34892, 33007}
-    if photometric != 2 and not jpeg_ycbcr:
+    # NDPI JPEG XR stores self-describing tiles. imagecodecs.jpegxr_decode
+    # returns RGB even for BGR streams. Subsampled TIFF wrappers are not
+    # consistently decodable across supported tifffile versions.
+    ndpi_jpegxr = (
+        photometric == 6 and compression == 22610 and page.is_ndpi and not page.is_subsampled
+    )
+    if photometric != 2 and not (jpeg_ycbcr or ndpi_jpegxr):
         raise ValueError(
             f"Unsupported RGB photometric/codec combination; {details}. "
-            "Only RGB samples or JPEG-decoded YCbCr are supported; "
+            "Only RGB samples or YCbCr decoded as RGB by JPEG or NDPI JPEG XR are supported; "
             "raw YCbCr, CIELAB, and other color spaces are not relabeled as RGB."
         )
 
@@ -182,6 +221,9 @@ class TiffPlaneReader:
             encoded,
             index,
             jpegtables=self.page.jpegtables,
+            # NDPI restart intervals share a JPEG header patched by tifffile
+            # for the interval's geometry. For regular tiles this is None.
+            jpegheader=self.page.keyframe.jpegheader,
         )
 
         if indices is not None and len(indices) >= 4:
@@ -241,7 +283,10 @@ class TiffPlaneReader:
         for segment_y in range(first_segment_y, last_segment_y + 1):
             for segment_x in range(first_segment_x, last_segment_x + 1):
                 index = self._segment_index(segment_y, segment_x)
-                segment, seg_y0, seg_x0 = (self._decode_segment(index, speculative=True) if speculative else self._decode_segment(index))
+                segment, seg_y0, seg_x0 = (
+                    self._decode_segment(index, speculative=True)
+                    if speculative else self._decode_segment(index)
+                )
                 seg_y1 = seg_y0 + segment.shape[0]
                 seg_x1 = seg_x0 + segment.shape[1]
 

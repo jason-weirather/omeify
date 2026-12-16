@@ -22,7 +22,9 @@ from omeify.dtype_mutation import (
 from omeify.inspection import TiffInspector
 from omeify.io._writer.configuration import DEFAULT_JPEG_QUALITY, DEFAULT_JPEG_SUBSAMPLING
 from omeify.io.pixel_size import PixelSize
-from omeify.io.source_reader import INPUT_TYPES, PLANAR_INPUT_TYPES
+from omeify.io.source_reader import INPUT_TYPES, MUTATION_INPUT_TYPES, PLANAR_INPUT_TYPES
+from omeify.workflow import input_paths
+from omeify.ndpi_inspection import NdpisInspector
 from omeify.mutation import mutate
 from omeify.rgb_extraction import extract_rgb, probe_rgb
 from omeify.path_safety import atomic_write_text, check_output_path
@@ -42,7 +44,7 @@ def source_options(function):
     for option in reversed((
         click.option("--group", default="", help="OME-Zarr image group within the store."),
         click.option("--z-index", "z", type=click.IntRange(min=0), default=None,
-                     help="OME/CZI Z plane; convert/mutate retain other unselected axes."),
+                     help="OME/CZI Z plane or NDPI focus in ascending offset order (zero-based)."),
         click.option("--t-index", "t", type=click.IntRange(min=0), default=None,
                      help="OME/CZI time point; convert/mutate retain other unselected axes."),
         click.option("--image-type", type=click.Choice(["multichannel", "rgb", "label"]),
@@ -157,12 +159,19 @@ def _load_channel_renames(
     return {int(key): str(item).strip() for key, item in value.items()}, by
 
 
-def _write_or_echo(rendered: str, output: Path | None, *, input_path: Path) -> None:
+def _cli_inputs(path, input_type):
+    try:
+        return list(input_paths(path, input_type))
+    except (OSError, ValueError) as exc:
+        raise click.UsageError(escape_terminal(str(exc))) from exc
+
+
+def _write_or_echo(rendered: str, output: Path | None, *, protected) -> None:
     if output is None:
         click.echo(rendered)
     else:
         try:
-            atomic_write_text(output, rendered, protected=(input_path,))
+            atomic_write_text(output, rendered, protected=protected)
         except (OSError, ValueError) as exc:
             raise click.ClickException(escape_terminal(str(exc))) from exc
 
@@ -518,7 +527,7 @@ def convert_command(
         raise click.UsageError("Choose either --named-channel or --rename-channels-json")
     channels = _ordered_cli_channels(selected_channels, named_channels)
 
-    inputs = [input_path]
+    inputs = _cli_inputs(input_path, input_type)
     if rename_channels_json is not None:
         inputs.append(rename_channels_json)
     protected = [*inputs, output_path]
@@ -593,7 +602,7 @@ def convert_command(
 @click.option(
     "--type",
     "input_type",
-    type=click.Choice(PLANAR_INPUT_TYPES),
+    type=click.Choice(MUTATION_INPUT_TYPES),
     required=True,
     help="Input image profile.",
 )
@@ -943,10 +952,11 @@ def crop_command(
         outputs = group_outputs(parse_regions(document), output_path, shatter=shatter, output_format=output_format)
         image_paths = [path for path, _ in outputs]
         rename_sources = [] if rename_channels_json is None else [rename_channels_json]
-        protected = [input_path, *auxiliary, *rename_sources, *image_paths]
+        inputs = _cli_inputs(input_path, input_type)
+        protected = [*inputs, *auxiliary, *rename_sources, *image_paths]
         for path in image_paths:
             preflight_storage(
-                path, output_format, protected=(input_path, *auxiliary, *rename_sources),
+                path, output_format, protected=(*inputs, *auxiliary, *rename_sources),
                 overwrite=overwrite,
             )
         preflight_report(output_json, protected=protected, overwrite=overwrite)
@@ -1075,8 +1085,8 @@ def extract_rgb_command(
                        f"min={entry['minimum']}, median={entry['median']:.1f}, "
                        f"max={entry['maximum']}{suffix}")
         return
-    inputs = [source]
-    protected = [source, output_path]
+    inputs = _cli_inputs(source, input_type)
+    protected = [*inputs, output_path]
     try:
         preflight_storage(output_path, output_format, protected=inputs, overwrite=overwrite)
         preflight_report(output_json, protected=protected, overwrite=overwrite)
@@ -1139,7 +1149,7 @@ def extract_rgb_command(
 )
 @click.option("--type", "input_type", type=click.Choice(INPUT_TYPES), default="ome_tiff",
               help=("Input profile; czi selects CZI and ome_zarr selects NGFF inspection. "
-                    "With no --type, CZI is recognized by its file header. "
+                    "With no --type, recognize CZI by header and .ndpis channel sets by suffix. "
                     "All TIFF profiles use the same structural inspector."))
 @click.option("--series", type=click.IntRange(min=0), default=0,
               help="Selected OME-Zarr series; default 0. TIFF/CZI inspection lists all series.")
@@ -1156,7 +1166,7 @@ def inspect_command(
     series: int,
     verbose: int,
 ) -> None:
-    """Inspect TIFF/CZI/OME-Zarr structure and metadata without decoding image pixels.
+    """Inspect TIFF/NDPIS/CZI/OME-Zarr structure and metadata without decoding image pixels.
 
     Inspection output is raw diagnostic metadata, not deidentified output. It
     may contain paths, filenames, vendor fields, or other identifying values.
@@ -1167,16 +1177,22 @@ def inspect_command(
     ctx = click.get_current_context()
     if show_miti and as_json:
         raise click.UsageError("--show-miti is a text-table option; omit --json")
+    ndpis_input = input_type == "ndpis" or (
+        ctx.get_parameter_source("input_type") == click.core.ParameterSource.DEFAULT
+        and not is_remote(input_path) and Path(input_path).suffix.lower() == ".ndpis"
+        and not Path(input_path).is_dir()
+    )
+    protected = _cli_inputs(input_path, "ndpis" if ndpis_input else input_type)
     if output is not None:
         try:
-            check_output_path(output, protected=(input_path,))
+            check_output_path(output, protected=protected)
         except (OSError, ValueError) as exc:
             raise click.UsageError(escape_terminal(str(exc))) from exc
     try:
         zarr_input = input_type == "ome_zarr" or is_remote(input_path) or Path(input_path).is_dir()
         czi_input = input_type == "czi" or (
             ctx.get_parameter_source("input_type") == click.core.ParameterSource.DEFAULT
-            and not zarr_input and has_czi_signature(input_path)
+            and not zarr_input and not ndpis_input and has_czi_signature(input_path)
         )
         if czi_input:
             if show_miti:
@@ -1202,7 +1218,8 @@ def inspect_command(
                 raise click.UsageError("These image selectors require OME-Zarr inspection")
             if ctx.get_parameter_source("series") != click.core.ParameterSource.DEFAULT:
                 raise click.UsageError("TIFF inspection lists all series; omit --series")
-            inspector = TiffInspector(
+            inspector_class = NdpisInspector if ndpis_input else TiffInspector
+            inspector = inspector_class(
                 input_path, detail=detail,
                 max_text_length=None if max_text_length == 0 else max_text_length,
             )
@@ -1211,7 +1228,7 @@ def inspect_command(
                     inspector.render_text())
     except Exception as exc:
         raise click.ClickException(escape_terminal(str(exc))) from exc
-    _write_or_echo(rendered, output, input_path=input_path)
+    _write_or_echo(rendered, output, protected=protected)
 
 
 @main.command("version", context_settings=_CONTEXT_SETTINGS)

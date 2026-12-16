@@ -28,7 +28,7 @@ from .io._writer.precision import float32_significant_bits
 from .io.base import MultichannelImage
 from .io.ome_tiff_writer import DownsampleMethod
 from .io.pixel_size import PixelSize
-from .io.source_reader import PLANAR_INPUT_TYPES, PlanarInputType, source_reader
+from .io.source_reader import MUTATION_INPUT_TYPES, MutationInputType, source_reader
 from .provenance import readable_runtime
 from .reports import complete_report
 from .io.output import OutputFormat, image_writer
@@ -51,7 +51,7 @@ def mutate(
     input_path: str | Path,
     output_path: str | Path,
     *,
-    input_type: PlanarInputType,
+    input_type: MutationInputType,
     dtype: TargetDType | None = None,
     float32_mantissa_bits: int | None = None,
     range_mode: RangeMode | None = None,
@@ -143,7 +143,7 @@ def mutate(
         output_path,
         overwrite=overwrite, input_type=input_type, output_format=output_format,
     )
-    if input_type not in PLANAR_INPUT_TYPES:
+    if input_type not in MUTATION_INPUT_TYPES:
         raise ValueError(f"Unsupported input_type {input_type!r}")
     normalized_renames, normalized_rename_mode = validate_channel_rename_mapping(
         rename_channels,

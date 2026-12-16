@@ -56,7 +56,7 @@ and preview/ROI options. `TiffInspector.summarize_metadata()` and the
 `omeify.intelligence`, `omeify.visual_intelligence`, and model-preview helper
 modules are removed, together with their response schemas. There are no forwarding
 aliases. Ordinary `inspect`, its JSON reports, and `crop --geojson` remain available.
-TIFF inspection reports now use `schema_version="3.0"` without an `intelligence`
+TIFF inspection reports now use `schema_version="4.2"` without an `intelligence`
 member; Zarr inspection remains `omeify.zarr_inspect/2`. See [report contracts](reports.md).
 
 ## OME-Zarr (0.22)
@@ -75,6 +75,7 @@ The TIFF-specific storage reference below continues to apply to TIFF output only
 | Akoya mIF QPTIFF | `qptiff_mif` | `CYX` planar | LZW |
 | Akoya Fusion multiplex QPTIFF | `qptiff_fusion` | `CYX` planar | LZW |
 | Indica Labs/HALO mIF TIFF | `indica_mif` | `CYX` planar | LZW |
+| Hamamatsu fluorescence | `ndpi` or `ndpis` | `CYX` planar, uint8 or uint16 | LZW |
 | Planar OME-TIFF | `ome_tiff` | `CYX` or `YX` | LZW |
 | CZI scalar/multichannel scene | `czi` | `CYX` or `YX`; `TCZYX` or `TZYX` stack | LZW |
 
@@ -87,6 +88,7 @@ Planar output uses one grayscale top-level IFD per physical plane,
 | Input profile | `--type` | TIFF output layout | Default TIFF compression |
 |---|---|---|---|
 | Akoya H&E QPTIFF | `qptiff_he` | `YXS` interleaved RGB | JPEG |
+| Hamamatsu brightfield | `ndpi` | `YXS` interleaved RGB | JPEG |
 | Aperio SVS | `svs` | `YXS` interleaved RGB | JPEG |
 | Leica SCN brightfield/H&E | `scn_he` | `YXS` interleaved RGB | JPEG |
 | Single-page RGB TIFF or BigTIFF | `tiff_rgb` | `YXS` interleaved RGB | JPEG |
@@ -101,6 +103,9 @@ OME-Zarr uses `--type ome_zarr` with the same image API, plus explicit `group`,
 Z and T selectors. Its output is not TIFF plane storage and uses the
 [Zarr profile](ome_zarr.md#canonical-output-profile). The `component` input profile
 and `AkoyaComponentTiffReader` are retired without a compatibility alias.
+
+For Hamamatsu, use [NDPI and NDPIS](ndpi.md) to read a single observation.
+Multi-focus images require an explicit `--z-index`.
 
 CZI uses the same image/dataset interfaces with local scene-relative coordinates.
 It is an input format; outputs remain OME-TIFF or OME-Zarr. The [CZI guide](czi.md)
@@ -202,6 +207,7 @@ Both generated output formats require usable X and Y physical pixel sizes.
 - Indica mIF uses standard TIFF `XResolution`, `YResolution`, and `ResolutionUnit` tags.
 - Generic RGB TIFF uses those same standard TIFF tags, with an explicit inch or
   centimeter unit, unless both X/Y pixel sizes are overridden.
+- Hamamatsu NDPI uses TIFF X/Y resolution. NDPIS requires matching member grids.
 - Aperio SVS uses `MPP` and warns before falling back to TIFF resolution tags.
 - Leica SCN brightfield uses X/Y TIFF resolution tags, cross-checked against the SCN
   `<view>` physical extent when present. A calibrated `<view>` supplies a fallback
@@ -426,7 +432,7 @@ omeify concat    Combine explicitly selected OME-TIFF Images into one OME-TIFF
 omeify mutate    Create an explicitly pixel-mutated OME-TIFF or OME-Zarr
 omeify crop      Export rectangles into an ordered OME image collection
 omeify extract-rgb  Recover uint8 interleaved RGB from three scalar color channels
-omeify inspect   Inspect TIFF, CZI or OME-Zarr structure and metadata
+omeify inspect   Inspect TIFF, NDPIS, CZI or OME-Zarr structure and metadata
 omeify version   Show package and dependency versions
 ```
 
@@ -1186,7 +1192,8 @@ lists removed interfaces; there is no parallel compatibility API.
 
 Use a format-specific reader in a context manager. The supported constructors are
 `AkoyaMIFQPTiffReader`, `AkoyaFusionQPTiffReader`, `AkoyaHEQPTiffReader`,
-`AperioSVSReader`, `LeicaSCNHEReader`, `IndicaMIFTiffReader`, `TiffRGBReader`,
+`AperioSVSReader`, `NDPIReader`, `NDPISReader`, `CZIReader`,
+`LeicaSCNHEReader`, `IndicaMIFTiffReader`, `TiffRGBReader`,
 `OMETiffReader`, `OMETiffLabelReader`,
 `OMEZarrReader`, and `OMEZarrLabelReader`.
 

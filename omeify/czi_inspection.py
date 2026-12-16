@@ -8,9 +8,10 @@ from pathlib import Path
 
 from czifile import CziFile
 
+from .inspection import _format_shape, _human_bytes, _render_tree, _series_tree, _TreeNode
+from .io.czi import _spatial_scales
 from .io.image_metadata import integer
 from .reports import complete_report, report_validator
-from .terminal import escape_terminal
 
 
 def has_czi_signature(path) -> bool:
@@ -59,6 +60,11 @@ class CziInspector:
             diagnostics.append("CZI header marks an incomplete update.")
         if czi.header.file_part != 0:
             diagnostics.append("This is a part of a multi-file CZI acquisition.")
+        try:
+            spacing = _spatial_scales(czi.xml_element, warn=False)
+        except (ValueError, TypeError, OverflowError) as exc:
+            diagnostics.append(f"Spatial calibration: {exc}")
+            spacing = {}
         series = []
         for index, coordinate in enumerate(sorted(czi.scenes)):
             scene = czi.scenes[coordinate]
@@ -69,6 +75,7 @@ class CziInspector:
                     levels.append({
                         "index": level_index,
                         "axes": level.axes,
+                        "dtype": level.dtype.name,
                         "shape": [int(v) for v in level.shape],
                         "bbox_xywh": [int(v) for v in level.bbox],
                         "subblock_count": len(level.directory_entries),
@@ -93,10 +100,17 @@ class CziInspector:
                 "compressions": sorted({entry.compression.name for entry in entries}),
                 "bbox_xywh": [int(v) for v in scene.bbox],
                 "channel_names": names,
+                "physical_size": {
+                    axis.lower(): {"value": spacing[axis], "unit": "µm"}
+                    if axis in spacing and axis in scene.axes else None
+                    for axis in "XYZ"
+                },
+                "level_count": len(levels),
+                "is_pyramidal": len(levels) > 1,
                 "coordinate_scales": scales,
                 "coordinate_units": units,
                 "subblock_count": len(entries),
-                "levels": levels,
+                "levels": levels if self.detail >= 1 else [],
                 "diagnostics": problems,
             })
         return complete_report({
@@ -131,47 +145,58 @@ class CziInspector:
             raise ValueError("--show-miti describes an OME-TIFF header; CZI stores vendor XML")
         report = self.report
         version = ".".join(str(v) for v in report["format_version"])
-        lines = [str(self.path), f"  CZI {version}; {report['size_bytes']:,} bytes; "
-                 f"{len(report['series'])} scene(s)"]
+        root = _TreeNode(self.path.name)
+        root.children.append(_TreeNode(
+            f"CZI {version}, {_human_bytes(report['size_bytes'])}, {len(report['series'])} scene(s)"
+        ))
         for scene in report["series"]:
-            lines.append(f"  Series {scene['index']} (CZI scene {scene['scene_coordinate']}): "
-                         f"{scene['axes']} {scene['dtype']} {tuple(scene['shape'])}")
+            node = _series_tree(
+                scene, label=f" (CZI scene {scene['scene_coordinate']})",
+                max_text_length=self.max_text_length,
+            )
+            root.children.append(node)
+            if not all(scene["physical_size"][axis] for axis in ("x", "y")):
+                node.children.append(_TreeNode(
+                    "XY calibration: unavailable or incomplete; "
+                    "export requires a physical pixel-size override."
+                ))
             if self.detail >= 1:
-                lines.append(f"    Source bounding box (X,Y,width,height): {scene['bbox_xywh']}")
-                if scene["channel_names"]:
-                    names = ", ".join(scene["channel_names"])
-                    lines.append("    Channels: " + self._preview(names))
-                scales = scene["coordinate_scales"]
-                units = scene["coordinate_units"]
-                if scales:
-                    parts = []
-                    for axis, value in scales.items():
-                        unit = units.get(axis, "")
-                        if value is not None and unit == "meter":
-                            value, unit = value * 1e6, "µm"
-                        parts.append(f"{axis}={value:g} {unit}" if value is not None
-                                     else f"{axis}=invalid")
-                    lines.append("    Declared spacing: " + ", ".join(parts))
-                if not all(scales.get(axis) is not None and scales[axis] > 0
-                           for axis in ("X", "Y")):
-                    lines.append("    XY calibration: unavailable or incomplete; "
-                                 "export requires a physical pixel-size override.")
+                if scene["physical_size"]["z"]:
+                    z = scene["physical_size"]["z"]["value"]
+                    node.children.append(_TreeNode(f"Z spacing: {z:g} µm"))
+                node.children.append(_TreeNode(
+                    f"Source bounding box (X,Y,width,height): {scene['bbox_xywh']}"
+                ))
                 for level in scene["levels"]:
-                    lines.append(f"    Native level {level['index']}: {level['axes']} "
-                                 f"{tuple(level['shape'])}; {level['subblock_count']} subblocks")
+                    node.children.append(_TreeNode(
+                        f"Level {level['index']}: {level['axes']} {level['dtype']} "
+                        f"({_format_shape(level['shape'])}), {level['subblock_count']} subblocks"
+                    ))
             if self.detail >= 2:
-                lines.append("    Pixel types: " + ", ".join(scene["pixel_types"]))
-                lines.append("    Compression: " + ", ".join(scene["compressions"]))
-            lines.extend("    Diagnostic: " + d for d in scene["diagnostics"])
+                node.children.append(_TreeNode("Pixel types: " + ", ".join(scene["pixel_types"])))
+                node.children.append(_TreeNode("Compression: " + ", ".join(scene["compressions"])))
+                units = scene["coordinate_units"]
+                parts = [
+                    f"{axis}={value:g} {units.get(axis, '')}" if value is not None
+                    else f"{axis}=invalid"
+                    for axis, value in scene["coordinate_scales"].items()
+                ]
+                if parts:
+                    node.children.append(_TreeNode("Native spacing: " + ", ".join(parts)))
+            node.children.extend(_TreeNode("Diagnostic: " + d) for d in scene["diagnostics"])
         if report["metadata_xml"] is not None:
-            lines.append("  Raw XML: " + self._preview(report["metadata_xml"]))
+            root.children.append(_TreeNode("Raw XML: " + self._preview(report["metadata_xml"])))
         if self.detail >= 2 and report["attachment_names"]:
-            lines.append("  Attachments (payloads not read): " +
-                         self._preview(", ".join(report["attachment_names"])))
-        lines.extend("  Diagnostic: " + d for d in report["diagnostics"])
-        lines.append("  Metadata only; native coordinates are not microscope stage positions. "
-                     "Conversion support and pixel integrity are not certified by inspection.")
-        return "\n".join(escape_terminal(line) for line in lines)
+            root.children.append(_TreeNode(
+                "Attachments (payloads not read): "
+                + self._preview(", ".join(report["attachment_names"]))
+            ))
+        root.children.extend(_TreeNode("Diagnostic: " + d) for d in report["diagnostics"])
+        root.children.append(_TreeNode(
+            "Metadata only. Native coordinates do not establish microscope stage positions. "
+            "Conversion support and pixel integrity are not certified by inspection."
+        ))
+        return _render_tree(root)
 
     def _preview(self, text):
         if self.max_text_length is not None and len(text) > self.max_text_length:

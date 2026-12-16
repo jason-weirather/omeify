@@ -41,6 +41,21 @@ OME-TIFF without installing Omeify.
 [Metadata and MITI](#metadata-minimization-and-miti-alignment) ·
 [Python library](#python-library) · [Charter](CHARTER.md) · [Reference][reference]
 
+## Hamamatsu NDPI and NDPIS input (0.26)
+
+```bash
+omeify inspect slide.ndpi
+omeify convert slide.ndpi --type ndpi -o slide.ome.tif
+omeify inspect panel.ndpis
+omeify convert panel.ndpis --type ndpis -o panel.ome.tif
+```
+
+Use `NDPIReader` for one RGB slide or standalone fluorescence channel and
+`NDPISReader` for an ordered set. The [Hamamatsu guide](docs/ndpi.md) covers
+missing manifests, optical band selection and multi-focus slides. No new
+runtime packages are required. Install tifffile 2026.11.12 or newer within
+the project's version bounds.
+
 ## CZI input and Python 3.12 (0.25)
 
 CZI is included in the normal installation through the pure-Python
@@ -92,7 +107,7 @@ omeify version
 The package-index release may lag this checkout; use the revision matching the
 API documented here. **0.24.3** is the source compatibility checkpoint for
 Python 3.11 and NumPy 1.x; **0.21.0** remains the Python 3.10 checkpoint. Install
-0.25 in a fresh environment when an analysis stack still needs those older
+0.26 in a fresh environment when an analysis stack still needs those older
 numerical dependencies.
 
 For development, install `python -m pip install -e '.[dev]'` and run
@@ -105,7 +120,7 @@ Each command has a distinct job:
 
 | Command | Purpose |
 |---|---|
-| `omeify inspect` | Examine TIFF, CZI, or OME-Zarr structure, channels, calibration, and metadata without decoding image pixels. |
+| `omeify inspect` | Examine TIFF, NDPIS, CZI, or OME-Zarr structure, channels, calibration, and metadata without decoding image pixels. |
 | `omeify convert` | Reconstruct the selected image/series in OME-TIFF or OME-Zarr; preserve its Z/T extent and scalar intensity scale by default. |
 | `omeify crop` | Export pixel-coordinate rectangles or GeoJSON regions, optionally selecting/relabeling channels. |
 | `omeify extract-rgb` | Reconstruct a real RGB image from three named scalar channels, with explicit bit-depth/background policies. |
@@ -222,6 +237,8 @@ for studying an acquisition's actual physical sampling or irregular plane positi
 | Akoya Fusion multiplex QPTIFF | `qptiff_fusion` | Planar multiplex |
 | Indica Labs/HALO mIF TIFF | `indica_mif` | Planar multiplex |
 | Akoya H&E QPTIFF | `qptiff_he` | RGB |
+| Hamamatsu slide or individual signal | `ndpi` | RGB or one scalar channel |
+| Hamamatsu image set | `ndpis` | Ordered scalar channels |
 | Aperio SVS | `svs` | RGB |
 | Leica SCN brightfield/H&E | `scn_he` | RGB |
 | Single-page RGB TIFF or BigTIFF | `tiff_rgb` | RGB |

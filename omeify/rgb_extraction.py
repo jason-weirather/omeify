@@ -23,7 +23,7 @@ from .io.image_metadata import ImageLevel, ImageMetadata, integer
 from .io.image_source import ImageSource
 from .io.output import OutputFormat, image_writer
 from .io.pixel_size import PixelSize
-from .io.source_reader import InputType, PLANAR_INPUT_TYPES, source_reader
+from .io.source_reader import PLANAR_INPUT_TYPES, PlanarInputType, source_reader
 from .reports import complete_report
 from .workflow import validate_image_paths
 
@@ -181,7 +181,7 @@ def _open_rgb_source(
 
 
 def probe_rgb(
-    input_path: str | Path, *, input_type: InputType = "ome_tiff", series: int = 0,
+    input_path: str | Path, *, input_type: PlanarInputType = "ome_tiff", series: int = 0,
     red: RGBSelector = "RED", green: RGBSelector = "GREEN", blue: RGBSelector = "BLUE",
     group: str = "", z: int | None = None, t: int | None = None,
     intrinsic_only: bool = False, storage_options: dict | None = None,
@@ -228,7 +228,7 @@ def probe_rgb(
 
 def extract_rgb(
     input_path: str | Path, output_path: str | Path, *,
-    input_type: InputType = "ome_tiff", output_format: OutputFormat = "ome_tiff",
+    input_type: PlanarInputType = "ome_tiff", output_format: OutputFormat = "ome_tiff",
     series: int = 0, group: str = "", z: int | None = None, t: int | None = None,
     intrinsic_only: bool = False, storage_options: dict | None = None,
     image_type: str | None = None, channel_name_field: str | None = None,

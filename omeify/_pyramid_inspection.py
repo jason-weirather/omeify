@@ -41,13 +41,18 @@ def inspect_tiff_pyramid(
     except Exception as exc:
         # Inspection deliberately reports unsupported/malformed metadata rather
         # than converting a reader failure into a fabricated usable native level.
-        return {
-            "status": "unsafe", "stored_level_count": stored_level_count,
-            "usable_level_count": 0, "usable_level_indices": [],
-            "rejected_level_indices": list(range(stored_level_count)), "action": "error",
-            "issues": [{
-                "code": "reader_metadata_error", "level": None,
-                "message": f"Normal reading fails metadata validation: "
-                           f"{type(exc).__name__}: {exc}",
-            }],
-        }
+        return failed_assessment(stored_level_count, exc)
+
+
+def failed_assessment(stored_level_count: int, exc: Exception) -> dict[str, Any]:
+    """Retain the storage inventory even when no safe logical image can be built."""
+    return {
+        "status": "unsafe", "stored_level_count": stored_level_count,
+        "usable_level_count": 0, "usable_level_indices": [],
+        "rejected_level_indices": list(range(stored_level_count)), "action": "error",
+        "issues": [{
+            "code": "reader_metadata_error", "level": None,
+            "message": f"Normal reading fails metadata validation: "
+                       f"{type(exc).__name__}: {exc}",
+        }],
+    }

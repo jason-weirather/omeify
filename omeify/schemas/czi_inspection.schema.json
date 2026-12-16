@@ -7,7 +7,7 @@
   "additionalProperties": false,
   "required": ["schema", "path", "format", "format_version", "size_bytes", "detail", "series", "attachment_names", "metadata_xml", "diagnostics", "raster_pixels_examined"],
   "properties": {
-    "schema": {"const": "omeify.czi_inspect/1"},
+    "schema": {"const": "omeify.czi_inspect/2"},
     "path": {"type": "string"},
     "format": {"const": "CZI"},
     "format_version": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 2, "maxItems": 2},
@@ -28,18 +28,19 @@
     },
     "level": {
       "type": "object", "additionalProperties": false,
-      "required": ["index", "axes", "shape", "bbox_xywh", "subblock_count"],
+      "required": ["index", "axes", "shape", "dtype", "bbox_xywh", "subblock_count"],
       "properties": {
         "index": {"type": "integer", "minimum": 0},
         "axes": {"type": "string", "minLength": 2},
         "shape": {"$ref": "#/$defs/shape"},
+        "dtype": {"type": "string", "minLength": 1},
         "bbox_xywh": {"$ref": "#/$defs/bbox"},
         "subblock_count": {"type": "integer", "minimum": 0}
       }
     },
     "scene": {
       "type": "object", "additionalProperties": false,
-      "required": ["index", "scene_coordinate", "axes", "shape", "dtype", "pixel_types", "compressions", "bbox_xywh", "channel_names", "coordinate_scales", "coordinate_units", "subblock_count", "levels", "diagnostics"],
+      "required": ["index", "scene_coordinate", "axes", "shape", "dtype", "pixel_types", "compressions", "bbox_xywh", "channel_names", "physical_size", "level_count", "is_pyramidal", "coordinate_scales", "coordinate_units", "subblock_count", "levels", "diagnostics"],
       "properties": {
         "index": {"type": "integer", "minimum": 0},
         "scene_coordinate": {"type": "integer"},
@@ -50,6 +51,9 @@
         "compressions": {"$ref": "#/$defs/strings"},
         "bbox_xywh": {"$ref": "#/$defs/bbox"},
         "channel_names": {"$ref": "#/$defs/strings"},
+        "physical_size": {"$ref": "https://github.com/jason-weirather/omeify/schemas/tiff_inspection.schema.json#/$defs/physicalSize"},
+        "level_count": {"type": "integer", "minimum": 0},
+        "is_pyramidal": {"type": "boolean"},
         "coordinate_scales": {"type": "object", "additionalProperties": {"type": ["number", "null"]}},
         "coordinate_units": {"type": "object", "additionalProperties": {"type": "string"}},
         "subblock_count": {"type": "integer", "minimum": 0},

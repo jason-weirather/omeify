@@ -63,8 +63,11 @@ class TiffSource(ImageSource):
             self._inspection = TiffInspector.from_tiff(self._tiff, file_path=self.path, detail=1)
         return self._inspection
 
+    def _open_tiff(self) -> tifffile.TiffFile:
+        return tifffile.TiffFile(self.path, _multifile=False)
+
     def _open(self) -> None:
-        self._tiff = tifffile.TiffFile(self.path, _multifile=False)
+        self._tiff = self._open_tiff()
         self._load_file(self._tiff)
         self._metadata = self._describe()
         assessment = self._pyramid_assessment

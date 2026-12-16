@@ -130,7 +130,7 @@ def test_inspection_emits_current_json_without_writer_dependencies(tmp_path):
     })
     report = TiffInspector(source, detail=3).report
     validate_report(report, "tiff_inspection.schema.json")
-    assert report["schema_version"] == "4.1"
+    assert report["schema_version"] == "4.2"
     json.dumps(report, allow_nan=False)
 
 

@@ -60,7 +60,7 @@ def test_inspection_describes_rejected_levels_without_warning_or_raster_reads(
     assert emitted == []
     assert not caplog.records
     assert inspector.validation_errors() == ()
-    assert report["schema_version"] == "4.1"
+    assert report["schema_version"] == "4.2"
     series = report["series"][0]
     assert series["level_count"] == 3
     assert series["is_pyramidal"] is True

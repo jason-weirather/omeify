@@ -23,14 +23,42 @@ writes. Explicit storage credentials are never copied to reports.
 
 See [the Zarr contract](ome_zarr.md) for publication, version, and capability limits.
 
-## CZI integration (0.25)
+## Hamamatsu NDPI and NDPIS
 
-CZI inspection has a separate `omeify.czi_inspect/1` record validated by
+Use `omeify inspect slide.ndpi` for a single file. TIFF report 4.2 retains
+the stored series, axes and page layouts, and marks the inspection as
+`raster_pixels_examined=false`. For a validated single-focus NDPI,
+`series[i].ndpi` describes the logical image, magnifications, focus offset and
+channel metadata, including the selected sample for color-encoded fluorescence.
+For example, an RGB-stored signal can have native `YXS` storage and logical
+`CYX` shape with C=1. Associated macro and map images remain visible in the
+inventory. They are excluded from the slide pyramid.
+
+`omeify inspect channels.ndpis` emits `omeify.ndpis_inspect/1`.
+`members` contains the individual TIFF reports in numeric ImageN order.
+`size_bytes` includes the manifest and all its members. The logical series
+describes the channel stack and its shared pyramid assessment. A rejected
+level has a null logical shape. Inspect the individual member reports for its
+stored dimensions. If the file headers are readable but cannot define a common
+image, the report retains member data and explains the empty `series` in
+`diagnostics`. Invalid manifests and missing files are errors.
+
+`file.focus_offsets_nm` in TIFF and `focus_offsets_nm` in NDPIS give the focal
+plane order when established. With multiple foci, inspection lists the available
+offsets without choosing a plane. Pass a zero-based `--z-index` to select a
+plane for reading. `[null]` indicates a single unspecified focus.
+
+## CZI integration
+
+CZI inspection has a separate `omeify.czi_inspect/2` record validated by
 `czi_inspection.schema.json`. It lists every native scene, its source coordinates,
 axes, shape, pixel types, compression, subblock count, native pyramid inventory,
 and file-level attachment names without decoding their payloads.
-Source coordinate scales keep the units reported by `czifile`; normalized Image
-and Dataset calibration is separately expressed in µm and seconds. The report
+Version 2 uses the TIFF series fields `physical_size`, `level_count` and
+`is_pyramidal` and a common text tree. Detail 0 omits expanded level records.
+Higher details report each native level’s own dtype. `physical_size` uses the
+reader’s spatial calibration in µm. Source coordinate scales keep the units reported by
+`czifile`. Scene axes and shapes retain native storage dimensions. The report
 states `raster_pixels_examined=false`. Inspection neither decodes raster pixels
 nor certifies that every acquisition is convertible.
 
@@ -129,8 +157,9 @@ References resolve against packaged resources, never by fetching their `$id` URL
 | `crop_report.schema.json` | Crop export, including nested writer reports: `omeify.crop/6` |
 | `rgb_extraction_report.schema.json` | RGB plane reconstruction with explicit conversion policy: `omeify.extract_rgb/1` |
 | `crop_provenance.schema.json` | Embedded crop geometry/provenance: `omeify.crop_provenance/3` |
-| `tiff_inspection.schema.json` | TIFF inspection: `schema_version="4.1"` |
-| `czi_inspection.schema.json` | Metadata-only native CZI scene inspection: `omeify.czi_inspect/1` |
+| `tiff_inspection.schema.json` | TIFF inspection: `schema_version="4.2"` |
+| `ndpis_inspection.schema.json` | Hamamatsu image set and member inspection: `omeify.ndpis_inspect/1` |
+| `czi_inspection.schema.json` | Metadata-only native CZI scene inspection: `omeify.czi_inspect/2` |
 | `zarr_inspection.schema.json` | Zarr inspection, including discovery metadata snapshots: `omeify.zarr_inspect/2` |
 | `zarr_write_report.schema.json` | Zarr single-image/temporary writer: `omeify.zarr_write/1` |
 | `zarr_collection_report.schema.json` | Zarr collection writer report: `omeify.zarr_collection/1` |
@@ -216,9 +245,9 @@ including the ordered logical channel selection and rename mapping.
 Other caller-supplied provenance objects are intentionally not given invented
 biological semantics; they are copied deliberately and need sharing review.
 
-## TIFF inspection report version 4.1
+## TIFF inspection report version 4.2
 
-TIFF inspection reports use `schema_version="4.1"`. Each series has a structured
+TIFF inspection reports use `schema_version="4.2"`. Each series has a structured
 pyramid assessment describing stored levels, usable levels, diagnostic issues and
 the action ordinary readers take. The original `level_count` and `levels` fields
 continue to describe storage; they include rejected levels and are never replaced

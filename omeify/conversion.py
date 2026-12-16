@@ -265,7 +265,7 @@ def convert(
                 "tiff_resolution": reader.tiff_resolution_tags,
                 "effective_pixel_size": list(normalize_ome_pixel_size(effective_pixel_size).to_tuple()),
             }
-        if input_type in {"ome_tiff", "ome_zarr", "czi"}:
+        if input_type in {"ome_tiff", "ome_zarr", "czi", "ndpi", "ndpis"}:
             selected_z, selected_t = reader.plane_selection.z, reader.plane_selection.t
 
     output_size = write_report["output_file"]["size_bytes"]
@@ -288,7 +288,7 @@ def convert(
 
     if channels is not None:
         options["channel_mapping"] = channel_mapping
-    if input_type in {"ome_tiff", "ome_zarr", "czi"}:
+    if input_type in {"ome_tiff", "ome_zarr", "czi", "ndpi", "ndpis"}:
         options.update(z=selected_z, t=selected_t)
     if input_type == "ome_zarr":
         options.update(group=group, image_type=image_type, intrinsic_only=intrinsic_only)

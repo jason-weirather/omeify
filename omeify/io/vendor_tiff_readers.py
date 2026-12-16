@@ -107,3 +107,27 @@ class LeicaSCNHEReader(FileImage, RGBImage):
             path, profile="scn_he", description=self.input_type_description,
             series=series, pixel_size=pixel_size, cache_bytes=cache_bytes,
         ))
+
+
+class NDPIReader(FileImage, MultichannelImage):
+    """One NanoZoomer slide or standalone fluorescence member, no sibling discovery."""
+
+    input_type_description = "Hamamatsu NDPI"
+
+    def __init__(self, path: str | Path, *, series: int = 0, pixel_size: PixelSize | None = None,
+                 z: int | None = None, cache_bytes: int = DEFAULT_CACHE_BYTES) -> None:
+        from ._tiff_sources.ndpi import NDPISource
+        super().__init__(NDPISource(path, series=series, pixel_size=pixel_size,
+                                   z=z, cache_bytes=cache_bytes))
+
+
+class NDPISReader(FileImage, MultichannelImage):
+    """A local NanoZoomer image set in explicit manifest order."""
+
+    input_type_description = "Hamamatsu NDPIS"
+
+    def __init__(self, path: str | Path, *, series: int = 0, pixel_size: PixelSize | None = None,
+                 z: int | None = None, cache_bytes: int = DEFAULT_CACHE_BYTES) -> None:
+        from ._tiff_sources.ndpi import NDPISource
+        super().__init__(NDPISource(path, manifest=True, series=series, pixel_size=pixel_size,
+                                   z=z, cache_bytes=cache_bytes))

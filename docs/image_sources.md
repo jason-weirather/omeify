@@ -66,6 +66,7 @@ image product. Views cannot silently remove that restriction.
 | Read an OME intensity/RGB series | `with OMETiffReader(path, series=0) as image:` |
 | Read categorical labels | `with OMETiffLabelReader(path, series=0) as labels:` |
 | Read a vendor image | Its explicit reader, for example `LeicaSCNHEReader(path, series=1)` or `AkoyaFusionQPTiffReader(path)` |
+| Read [Hamamatsu slides and sets](ndpi.md) | `NDPIReader(path)` for a slide or member, `NDPISReader(path)` for an ordered set |
 | Read a CZI observation | `with CZIReader(path, series=0, z=..., t=...) as image:`; specify indices only for source axes that exist |
 | Read one ordinary RGB TIFF/BigTIFF page | `with TiffRGBReader(path) as image:`; standard physical TIFF tags supply calibration |
 | Describe an existing intensity array | `MultichannelImage.from_array(array, axes="CYX", ...)` |
@@ -82,7 +83,7 @@ image product. Views cannot silently remove that restriction.
 | Write heterogeneous named images | `OMEMultiSeriesWriter(path, ...).write(series)` |
 | Name an image in that collection | `OMEImageSeries(name, image, ...)` |
 | Manage temporary-file lifetime | `with TemporaryOMETiffWriter(...) as writer:` |
-| Inspect file structure | `reader.inspect()` or independently `TiffInspector(path)` |
+| Inspect file structure | `reader.inspect()` or the format-specific `TiffInspector`, `NdpisInspector`, `CziInspector` or `ZarrInspector` |
 
 Image metadata is available on the image itself. There is no public
 `image.metadata` record duplicating those properties. `ImageMetadata` is the
