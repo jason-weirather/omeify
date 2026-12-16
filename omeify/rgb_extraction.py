@@ -23,7 +23,8 @@ from .io.image_metadata import ImageLevel, ImageMetadata, integer
 from .io.image_source import ImageSource
 from .io.output import OutputFormat, image_writer
 from .io.pixel_size import PixelSize
-from .io.source_reader import PLANAR_INPUT_TYPES, PlanarInputType, source_reader
+from .io.resolution import resolve_input_type
+from .io.source_reader import PLANAR_INPUT_TYPES, PlanarSelection, source_reader
 from .reports import complete_report
 from .workflow import validate_image_paths
 
@@ -181,13 +182,14 @@ def _open_rgb_source(
 
 
 def probe_rgb(
-    input_path: str | Path, *, input_type: PlanarInputType = "ome_tiff", series: int = 0,
+    input_path: str | Path, *, input_type: PlanarSelection = "auto", series: int = 0,
     red: RGBSelector = "RED", green: RGBSelector = "GREEN", blue: RGBSelector = "BLUE",
     group: str = "", z: int | None = None, t: int | None = None,
     intrinsic_only: bool = False, storage_options: dict | None = None,
     image_type: str | None = None, channel_name_field: str | None = None,
 ) -> dict:
     """Inspect five small regions only. Never claims a whole-slide encoding audit."""
+    input_type = resolve_input_type(input_path, input_type=input_type, series=series)
     if input_type not in PLANAR_INPUT_TYPES:
         raise ValueError("extract-rgb supports only planar source types")
     reader = source_reader(input_path, input_type=input_type, series=integer(series, "series"),
@@ -228,7 +230,7 @@ def probe_rgb(
 
 def extract_rgb(
     input_path: str | Path, output_path: str | Path, *,
-    input_type: PlanarInputType = "ome_tiff", output_format: OutputFormat = "ome_tiff",
+    input_type: PlanarSelection = "auto", output_format: OutputFormat = "ome_tiff",
     series: int = 0, group: str = "", z: int | None = None, t: int | None = None,
     intrinsic_only: bool = False, storage_options: dict | None = None,
     image_type: str | None = None, channel_name_field: str | None = None,
@@ -252,6 +254,7 @@ def extract_rgb(
     default. Pyramids are automatic; no full-slide array is materialized. Lower
     bits can be discarded, so this is not fidelity-preserving ``convert``.
     """
+    input_type = resolve_input_type(input_path, input_type=input_type, series=series)
     if input_type not in PLANAR_INPUT_TYPES:
         raise ValueError("extract-rgb supports only planar source types")
     if not isinstance(overwrite, bool):

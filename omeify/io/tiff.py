@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import math
+import struct
 import threading
+from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 import numpy as np
@@ -13,6 +15,37 @@ from .read_cache import DEFAULT_CACHE_BYTES, CacheNamespace, ReadCache
 # In particular, falling back to a single strip without a usable NDPI JPEG
 # restart index must not turn a small region read into a whole-slide decode.
 _NDPI_SEGMENT_LIMIT = 128 * 1024 * 1024
+
+
+def _ndpi_layout(path: str | Path) -> bool | None:
+    """Check for the extended little-endian NDPI first IFD, independent of suffix.
+
+    tifffile selects the 64-bit IFD layout by filename unless given a hint.
+    An explicit None suppresses the suffix heuristic but retains tag detection
+    in a classic TIFF. The directory scan reads no tag payloads or raster.
+    """
+    path = Path(path)
+    with path.open("rb") as stream:
+        header = stream.read(12)
+        if len(header) != 12 or header[:4] != b"II*\x00":
+            return None
+        offset = int.from_bytes(header[4:], "little")
+        if not 12 <= offset <= path.stat().st_size - 2:
+            return None
+        stream.seek(offset)
+        count = int.from_bytes(stream.read(2), "little")
+        if not 1 <= count <= 4096:  # tifffile's IFD limit
+            return None
+        entries = stream.read(12 * count)
+        if len(entries) != 12 * count:
+            return None
+        codes = {tag for tag, in struct.iter_unpack("<H10x", entries)}
+        return True if {271, 65420} <= codes else None
+
+
+def open_tiff(path: str | Path) -> tifffile.TiffFile:
+    """Open a local TIFF container with header-based IFD width selection."""
+    return tifffile.TiffFile(path, _multifile=False, is_ndpi=_ndpi_layout(path))
 
 
 def validate_ndpi_segments(page: tifffile.TiffPage) -> None:

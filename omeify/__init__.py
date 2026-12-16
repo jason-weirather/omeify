@@ -1,45 +1,57 @@
 from ._version import __version__, get_version_info
-from .conversion import convert
 from .concatenation import ConcatSeries, concat
+from .conversion import convert
 from .cropping import crop
+from .czi_inspection import CziInspector
+from .dataset_mutation import analyze_dataset_dtype_mutation, apply_dataset_dtype_mutation
+from .discovery import ImageDescription, SourceDescription, describe_source
 from .inspection import TiffInspector
 from .io import (
     DEFAULT_CACHE_BYTES,
-    CZIReader,
-    OMEZarrReader, OMEZarrLabelReader, OMEZarrWriter, OMEZarrCollectionWriter, TemporaryOMEZarrWriter,
     AkoyaFusionQPTiffReader,
     AkoyaHEQPTiffReader,
     AkoyaMIFQPTiffReader,
     AperioSVSReader,
     Channel,
+    CZIReader,
     Image,
     ImageLevel,
     ImageMetadata,
     ImageSource,
     IndicaMIFTiffReader,
+    LabelImage,
     LeicaSCNHEReader,
+    MultichannelImage,
     NDPIReader,
     NDPISReader,
-    LabelImage,
-    MultichannelImage,
     OMEImageSeries,
     OMEMultiSeriesWriter,
     OMETiffLabelReader,
     OMETiffReader,
     OMETiffWriter,
+    OMEZarrCollectionWriter,
+    OMEZarrLabelReader,
+    OMEZarrReader,
+    OMEZarrWriter,
     PixelSize,
     RGBImage,
     TemporaryOMETiffWriter,
+    TemporaryOMEZarrWriter,
     TiffRGBReader,
 )
+from .io.dataset import ImageDataset, PlaneSelection, open_dataset
+from .io.dataset_metadata import AxisInfo, DatasetLevel
+from .io.prefetch import PlaneRequest, PrefetchPolicy
+from .io.source_reader import INPUT_SELECTIONS, open_image
 from .mutation import mutate
+from .ndpi_inspection import NdpisInspector
 from .rgb_extraction import extract_rgb, probe_rgb
 from .zarr_inspection import ZarrInspector
-from .czi_inspection import CziInspector
-from .ndpi_inspection import NdpisInspector
 
 __all__ = [
     "DEFAULT_CACHE_BYTES",
+    "INPUT_SELECTIONS",
+    "open_image",
     "CZIReader",
     "CziInspector",
     "NdpisInspector",
@@ -84,13 +96,16 @@ __all__ = [
     "mutate",
     "extract_rgb",
     "probe_rgb",
+    "ImageDataset",
+    "PlaneSelection",
+    "open_dataset",
+    "AxisInfo",
+    "DatasetLevel",
+    "PlaneRequest",
+    "PrefetchPolicy",
+    "analyze_dataset_dtype_mutation",
+    "apply_dataset_dtype_mutation",
+    "ImageDescription",
+    "SourceDescription",
+    "describe_source",
 ]
-
-from .io.dataset import ImageDataset, PlaneSelection, open_dataset
-from .io.dataset_metadata import AxisInfo, DatasetLevel
-from .io.prefetch import PlaneRequest, PrefetchPolicy
-
-__all__ += ["ImageDataset", "PlaneSelection", "open_dataset", "AxisInfo", "DatasetLevel", "PlaneRequest", "PrefetchPolicy"]
-
-from .dataset_mutation import analyze_dataset_dtype_mutation, apply_dataset_dtype_mutation
-__all__ += ["analyze_dataset_dtype_mutation", "apply_dataset_dtype_mutation"]

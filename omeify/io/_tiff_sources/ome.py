@@ -14,13 +14,12 @@ from omeify.utils.ome_geometry import calibrated_levels, read_geometry
 
 from ..image_metadata import ImageLevel, ImageMetadata
 from ..dataset_metadata import AxisInfo, DatasetLevel, selected_index
-from ..tiff import TiffPlaneReader
 from .ome_index import OMEPlaneIndex
 from ..pixel_size import PixelSize, consistent_tiff_resolution_pixel_size, pixel_size_from_xy_units
 from ..read_cache import DEFAULT_CACHE_BYTES
 from ..pyramid import PyramidIssue
 from .bioformats import is_bioformats_creator, recover_bioformats_levels
-from .base import TiffSource
+from .base import TiffSource, level_metadata, tiff_dataset_levels
 
 LOGGER = logging.getLogger(__name__)
 
@@ -303,27 +302,9 @@ class OMESource(TiffSource):
         raise ValueError("Expected Z or T")
 
     @property
-    def dataset_levels(self):
+    def dataset_levels(self) -> tuple[DatasetLevel, ...]:
         self._ensure_open()
-        result = []
-        for level in self.metadata.levels:
-            size = None if level.pixel_size is None else level.pixel_size.converted_to("µm")
-            origin = level.origin_yx
-            axes = [self._axis_info("T")]
-            if self.metadata.axes == "CYX":
-                axes.append(AxisInfo("C", self.metadata.logical_channel_count, "channel"))
-            axes.append(self._axis_info("Z"))
-            for j, name in enumerate("YX"):
-                axes.append(AxisInfo(name, level.spatial_shape[j], "space",
-                    "µm" if size else None, (size.y, size.x)[j] if size else None,
-                    origin[j] if origin else None))
-            if self.metadata.axes == "YXS":
-                axes.append(AxisInfo("S", 3, "channel"))
-            base = replace(level, index=0, downsample_yx=(1., 1.), offset_yx=(0., 0.))
-            meta = replace(self.metadata, shape=base.shape, pixel_size=base.pixel_size,
-                           levels=(base,))
-            result.append(DatasetLevel(level.index, tuple(axes), meta))
-        return tuple(result)
+        return tiff_dataset_levels(self.metadata, z=self._axis_info("Z"), t=self._axis_info("T"))
 
     def _pages_for(self, z, t, level):
         pages = []
@@ -389,8 +370,7 @@ class OMESource(TiffSource):
                         raise ValueError("Selected OME plane calibration differs from source")
         if level == 0:
             return self.metadata
-        base = replace(descriptor, index=0, downsample_yx=(1., 1.), offset_yx=(0., 0.))
-        return replace(self.metadata, shape=base.shape, pixel_size=base.pixel_size, levels=(base,))
+        return level_metadata(self.metadata, descriptor)
 
     def read_plane_region(self, y0, y1, x0, x1, *, z, t, level, channels, speculative=False):
         self._ensure_open()
@@ -398,25 +378,14 @@ class OMESource(TiffSource):
         pages = self._pages_for(z, t, level)
         values = []
         for c in channels:
-            page = pages[c]
-            key = (int(page.offset),)
             with self._read_lock:
-                if key not in self._planes:
-                    self._planes[key] = TiffPlaneReader(page, lock=self._read_lock,
-                                                        cache=self._block_cache)
-                reader = self._planes[key]
-                self._planes.move_to_end(key)
-                while len(self._planes) > 32:
-                    self._planes.popitem(last=False)
+                reader = self._page_reader(pages[c])
             values.append(reader.read_region(y0, y1, x0, x1, speculative=speculative))
         return np.stack(values) if self.metadata.axes == "CYX" else values[0]
 
     def _read_region(self, y0, y1, x0, x1, *, level, channels):
         return self.read_plane_region(y0, y1, x0, x1, z=self.z, t=self.t,
                                       level=level, channels=channels)
-
-    def cache_info(self):
-        return self._block_cache.info()
 
     def acquisition_plane(self, *, z, t, channel=0):
         """Declared per-plane measurements, separate from intrinsic grid coordinates."""

@@ -22,7 +22,9 @@ from omeify.dtype_mutation import (
 from omeify.inspection import TiffInspector
 from omeify.io._writer.configuration import DEFAULT_JPEG_QUALITY, DEFAULT_JPEG_SUBSAMPLING
 from omeify.io.pixel_size import PixelSize
-from omeify.io.source_reader import INPUT_TYPES, MUTATION_INPUT_TYPES, PLANAR_INPUT_TYPES
+from omeify.discovery import describe_source
+from omeify.io.resolution import container_type, resolve_input_type
+from omeify.io.source_reader import INPUT_SELECTIONS, MUTATION_SELECTIONS, PLANAR_SELECTIONS
 from omeify.workflow import input_paths
 from omeify.ndpi_inspection import NdpisInspector
 from omeify.mutation import mutate
@@ -33,7 +35,7 @@ from omeify.terminal import escape_terminal
 from omeify.io.output import OUTPUT_FORMATS
 from omeify.io.ome_zarr.store import is_remote, preflight_directory
 from omeify.zarr_inspection import ZarrInspector
-from omeify.czi_inspection import CziInspector, has_czi_signature
+from omeify.czi_inspection import CziInspector
 
 _CONTEXT_SETTINGS = {"help_option_names": ["-h", "--help"]}
 _INDEX_KEY = re.compile(r"0|[1-9][0-9]*")
@@ -157,6 +159,13 @@ def _load_channel_renames(
             f"invalid keys: {', '.join(repr(item) for item in invalid)}"
         )
     return {int(key): str(item).strip() for key, item in value.items()}, by
+
+
+def _cli_profile(path, input_type, series):
+    try:
+        return resolve_input_type(path, input_type=input_type, series=series)
+    except (OSError, ValueError, TypeError, IndexError, NotImplementedError) as exc:
+        raise click.UsageError(escape_terminal(str(exc))) from exc
 
 
 def _cli_inputs(path, input_type):
@@ -384,9 +393,9 @@ def _ordered_cli_channels(selected_channels, named_channels):
 @click.option(
     "--type",
     "input_type",
-    type=click.Choice(INPUT_TYPES),
-    required=True,
-    help="Input image profile.",
+    type=click.Choice(INPUT_SELECTIONS),
+    default="auto", show_default=True,
+    help="Resolve the input profile from metadata or specify a profile.",
 )
 @click.option("--series", type=click.IntRange(min=0), default=0, show_default=True)
 @click.option(
@@ -527,6 +536,7 @@ def convert_command(
         raise click.UsageError("Choose either --named-channel or --rename-channels-json")
     channels = _ordered_cli_channels(selected_channels, named_channels)
 
+    input_type = _cli_profile(input_path, input_type, series)
     inputs = _cli_inputs(input_path, input_type)
     if rename_channels_json is not None:
         inputs.append(rename_channels_json)
@@ -602,9 +612,9 @@ def convert_command(
 @click.option(
     "--type",
     "input_type",
-    type=click.Choice(MUTATION_INPUT_TYPES),
-    required=True,
-    help="Input image profile.",
+    type=click.Choice(MUTATION_SELECTIONS),
+    default="auto", show_default=True,
+    help="Resolve the input profile from metadata or specify a profile.",
 )
 @click.option(
     "--channel-name-field",
@@ -789,7 +799,8 @@ def mutate_command(
         raise click.UsageError("Choose either --named-channel or --rename-channels-json")
     channels = _ordered_cli_channels(selected_channels, named_channels)
 
-    inputs = [input_path]
+    input_type = _cli_profile(input_path, input_type, series)
+    inputs = _cli_inputs(input_path, input_type)
     if rename_channels_json is not None:
         inputs.append(rename_channels_json)
     protected = [*inputs, output_path]
@@ -871,8 +882,8 @@ def mutate_command(
 @click.option("--mask-background", type=click.Choice(["auto", "black", "white", "keep"]),
               default="auto", show_default=True,
               help="Outside polygon: RGB white / scalar black (auto), black, white, or keep bbox pixels.")
-@click.option("--type", "input_type", type=click.Choice(INPUT_TYPES),
-              default="ome_tiff", show_default=True)
+@click.option("--type", "input_type", type=click.Choice(INPUT_SELECTIONS),
+              default="auto", show_default=True)
 @click.option("--series", type=click.IntRange(min=0), default=0, show_default=True)
 @click.option("--labels", is_flag=True,
               help="Declare a categorical label image; use lossless/nearest storage.")
@@ -952,6 +963,7 @@ def crop_command(
         outputs = group_outputs(parse_regions(document), output_path, shatter=shatter, output_format=output_format)
         image_paths = [path for path, _ in outputs]
         rename_sources = [] if rename_channels_json is None else [rename_channels_json]
+        input_type = _cli_profile(input_path, input_type, series)
         inputs = _cli_inputs(input_path, input_type)
         protected = [*inputs, *auxiliary, *rename_sources, *image_paths]
         for path in image_paths:
@@ -990,8 +1002,8 @@ def crop_command(
 @click.argument("input_path", type=str)
 @click.option("-o", "--output", "output_path", type=click.Path(path_type=Path),
               help="Destination OME-TIFF file or NEW OME-Zarr directory (required except --probe).")
-@click.option("--type", "input_type", type=click.Choice(PLANAR_INPUT_TYPES),
-              default="ome_tiff", show_default=True, help="Explicit planar image input profile.")
+@click.option("--type", "input_type", type=click.Choice(PLANAR_SELECTIONS),
+              default="auto", show_default=True, help="Planar image input profile.")
 @click.option("--series", type=click.IntRange(min=0), default=0, show_default=True)
 @click.option("--channel-name-field", type=click.Choice(["name", "biomarker", "auto"]),
               default=None, help="Fusion QPTIFF source channel-name field.")
@@ -1057,6 +1069,7 @@ def extract_rgb_command(
         raise click.UsageError("--probe does not write images/reports; omit -o and --output-json")
     if not probe and output_path is None:
         raise click.UsageError("-o / --output is required unless --probe is selected")
+    input_type = _cli_profile(source, input_type, series)
     if input_type != "qptiff_fusion" and channel_name_field is not None:
         raise click.UsageError("--channel-name-field is only valid for qptiff_fusion")
     selectors = tuple(_crop_channel_selector(value) for value in (red, green, blue))
@@ -1147,17 +1160,22 @@ def extract_rgb_command(
     type=click.Path(dir_okay=False, path_type=Path),
     help="Write the report to a file instead of stdout.",
 )
-@click.option("--type", "input_type", type=click.Choice(INPUT_TYPES), default="ome_tiff",
-              help=("Input profile; czi selects CZI and ome_zarr selects NGFF inspection. "
-                    "With no --type, recognize CZI by header and .ndpis channel sets by suffix. "
-                    "All TIFF profiles use the same structural inspector."))
+@click.option("--images", is_flag=True,
+              help="List reader-visible images, channels, usable levels and Z/T selectors.")
+@click.option("--channel-name-field", type=click.Choice(["name", "biomarker", "auto"]),
+              help="Fusion naming policy for --images.")
+@click.option("--type", "input_type", type=click.Choice(INPUT_SELECTIONS), default="auto",
+              help="Input profile. By default use container metadata.")
 @click.option("--series", type=click.IntRange(min=0), default=0,
-              help="Selected OME-Zarr series; default 0. TIFF/CZI inspection lists all series.")
+              help="One series for --images or OME-Zarr diagnostics. Default lists all images "
+                   "except for OME-Zarr diagnostics (series 0).")
 @click.option("-v", "--verbose", count=True, help="Progress on stderr; repeat for diagnostic logs.")
 def inspect_command(
     group: str, z: int | None, t: int | None, image_type: str | None, intrinsic_only: bool,
     input_path: str,
     detail: int,
+    images: bool,
+    channel_name_field: str | None,
     as_json: bool,
     show_miti: bool,
     max_text_length: int,
@@ -1177,12 +1195,36 @@ def inspect_command(
     ctx = click.get_current_context()
     if show_miti and as_json:
         raise click.UsageError("--show-miti is a text-table option; omit --json")
-    ndpis_input = input_type == "ndpis" or (
-        ctx.get_parameter_source("input_type") == click.core.ParameterSource.DEFAULT
-        and not is_remote(input_path) and Path(input_path).suffix.lower() == ".ndpis"
-        and not Path(input_path).is_dir()
-    )
-    protected = _cli_inputs(input_path, "ndpis" if ndpis_input else input_type)
+    if channel_name_field is not None and not images:
+        raise click.UsageError("--channel-name-field requires --images")
+    if images:
+        if show_miti or z is not None or t is not None or any(
+            ctx.get_parameter_source(key) != click.core.ParameterSource.DEFAULT
+            for key in ("detail", "max_text_length")
+        ):
+            raise click.UsageError("--images lists available planes. Omit diagnostic and Z/T options.")
+        all_series = ctx.get_parameter_source("series") == click.core.ParameterSource.DEFAULT
+        try:
+            description = describe_source(
+                input_path, input_type=input_type, group=group, image_type=image_type,
+                series=None if all_series else series, intrinsic_only=intrinsic_only,
+                channel_name_field=channel_name_field,
+            )
+            rendered = (json.dumps(description.to_dict(), indent=2) if as_json
+                        else description.render_text())
+        except Exception as exc:
+            raise click.ClickException(escape_terminal(str(exc))) from exc
+        _write_or_echo(rendered, output, protected=description.backing_paths)
+        return
+
+    # Keep raw diagnostics available even for TIFF layouts with no image reader.
+    if input_type == "auto":
+        try:
+            input_type = container_type(input_path)
+        except (OSError, ValueError) as exc:
+            raise click.ClickException(escape_terminal(str(exc))) from exc
+    ndpis_input = input_type == "ndpis"
+    protected = _cli_inputs(input_path, input_type)
     if output is not None:
         try:
             check_output_path(output, protected=protected)
@@ -1190,11 +1232,7 @@ def inspect_command(
             raise click.UsageError(escape_terminal(str(exc))) from exc
     try:
         zarr_input = input_type == "ome_zarr" or is_remote(input_path) or Path(input_path).is_dir()
-        czi_input = input_type == "czi" or (
-            ctx.get_parameter_source("input_type") == click.core.ParameterSource.DEFAULT
-            and not zarr_input and not ndpis_input and has_czi_signature(input_path)
-        )
-        if czi_input:
+        if input_type == "czi":
             if show_miti:
                 raise click.UsageError("--show-miti describes the OME-TIFF header, not CZI XML")
             if group or z is not None or t is not None or intrinsic_only or image_type is not None:

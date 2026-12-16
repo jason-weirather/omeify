@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from copy import deepcopy
 from functools import lru_cache
 from importlib.resources import files
@@ -51,6 +52,15 @@ def validate_report(report: dict[str, Any], schema_name: str) -> None:
         raise ValueError(
             f"{schema_name} at {exc.json_path}: failed {exc.validator} validation"
         ) from exc
+
+
+def report_containers(value: Any) -> Any:
+    """Return ordinary report containers, detached from frozen metadata."""
+    if isinstance(value, Mapping):
+        return {key: report_containers(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [report_containers(item) for item in value]
+    return value
 
 
 def complete_report(report: dict[str, Any], schema_name: str) -> dict[str, Any]:

@@ -68,10 +68,16 @@ The TIFF-specific storage reference below continues to apply to TIFF output only
 
 ## Supported inputs
 
+Input defaults to `auto`. The [resolution guide](image_sources.md#opening-a-file)
+covers `open_image`, `open_dataset`, `describe_source`, and the `qptiff`
+family selector. To see a source's resolved profiles and logical geometry run
+`omeify inspect input.tif --images`. Add `--json` for the unified report.
+
 ### Planar multiplex images
 
 | Input profile | `--type` | TIFF output layout | Default TIFF compression |
 |---|---|---|---|
+| Plain TIFF or BigTIFF | `tiff` | `YX` or declared `CYX` | LZW |
 | Akoya mIF QPTIFF | `qptiff_mif` | `CYX` planar | LZW |
 | Akoya Fusion multiplex QPTIFF | `qptiff_fusion` | `CYX` planar | LZW |
 | Indica Labs/HALO mIF TIFF | `indica_mif` | `CYX` planar | LZW |
@@ -87,6 +93,7 @@ Planar output uses one grayscale top-level IFD per physical plane,
 
 | Input profile | `--type` | TIFF output layout | Default TIFF compression |
 |---|---|---|---|
+| Plain TIFF or BigTIFF | `tiff` | `YXS` interleaved RGB | JPEG |
 | Akoya H&E QPTIFF | `qptiff_he` | `YXS` interleaved RGB | JPEG |
 | Hamamatsu brightfield | `ndpi` | `YXS` interleaved RGB | JPEG |
 | Aperio SVS | `svs` | `YXS` interleaved RGB | JPEG |

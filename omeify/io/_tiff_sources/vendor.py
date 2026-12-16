@@ -154,7 +154,9 @@ class VendorSource(TiffSource):
         if self.profile == "scn_he":
             assert self._scn_metadata is not None
             return tuple(image.name for image in self._scn_metadata.images)
-        return (None,) if self.profile == "indica_mif" else (None,) * len(self._tiff.series)
+        if self.profile == "indica_mif":
+            return (None,)
+        return tuple(series.name or None for series in self._tiff.series)
 
     def _validate_container(self, tiff: tifffile.TiffFile) -> None:
         if self.profile in {"akoya_mif_qptiff", "akoya_fusion_qptiff", "akoya_he_qptiff"}:

@@ -14,6 +14,7 @@ from .channel_selection import (
     require_roi_channel_identity,
     resolve_channel_selection,
 )
+from .io.image_metadata import integer
 from .io.base import MultichannelImage
 from ._version import get_version_info
 from .io._writer.configuration import (
@@ -24,7 +25,8 @@ from .io._writer.configuration import (
 )
 from .io.ome_tiff_writer import JPEGSubsampling
 from .io.pixel_size import PixelSize, normalize_ome_pixel_size
-from .io.source_reader import INPUT_TYPES, InputType, source_reader
+from .io.resolution import resolve_input_type
+from .io.source_reader import INPUT_TYPES, InputSelection, source_reader
 from .io.tiff_rgb_reader import TiffRGBReader
 from .provenance import readable_runtime
 from .reports import complete_report
@@ -48,7 +50,7 @@ def convert(
     input_path: str | Path,
     output_path: str | Path,
     *,
-    input_type: InputType,
+    input_type: InputSelection = "auto",
     series: int = 0,
     output_format: OutputFormat = "ome_tiff",
     preserve_rois: bool = False,
@@ -98,6 +100,8 @@ def convert(
     into those same semantic values before calling this function.
     """
 
+    series = integer(series, "series")
+    input_type = resolve_input_type(input_path, input_type=input_type, series=series)
     if not isinstance(preserve_rois, bool):
         raise TypeError("preserve_rois must be bool")
     if preserve_rois and (input_type != "ome_tiff" or output_format != "ome_tiff"):

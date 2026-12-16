@@ -905,7 +905,8 @@ class TiffInspector:
             if self._tiff is not None:
                 self._report = self._build_report(self._tiff)
             else:
-                with tifffile.TiffFile(self.file_path, _multifile=False) as tiff:
+                from .io.tiff import open_tiff
+                with open_tiff(self.file_path) as tiff:
                     self._report = self._build_report(tiff)
         return self._report
 
@@ -1201,7 +1202,8 @@ class TiffInspector:
         if self._tiff is not None:
             xml = self._tiff.ome_metadata
         else:
-            with tifffile.TiffFile(self.file_path, _multifile=False) as source:
+            from .io.tiff import open_tiff
+            with open_tiff(self.file_path) as source:
                 xml = source.ome_metadata
         if not xml:
             raise ValueError("--show-miti requires a readable OME header")

@@ -6,6 +6,20 @@ Both storage formats use the common Image API and explicit geometry model.
 The current hardening pass does not change pixel arithmetic or storage defaults;
 it tightens interpretation/metadata checks and makes inspection scope explicit.
 
+## Logical images (0.27)
+
+`omeify inspect input.tif --images --json` and
+`omeify.describe_source(path).to_dict()` produce `omeify.source/1`. Its
+`images` array contains resolved profiles, logical plane layouts, channel
+names, XY calibration, validated levels and available Z/T axes. Use
+`--series N` to limit discovery. Local `backing_paths` include manifest
+members. Paths, names and diagnostic messages can be identifying. The
+[image guide](image_sources.md#opening-a-file) describes unavailable
+series and how to open a selection.
+
+Omitting `--images` retains the existing container-specific reports, useful
+for inspecting stored pages, malformed input and unsupported layouts.
+
 ## Zarr integration (0.22)
 
 OME-Zarr has its own storage and inspection records, not fabricated TIFF IFDs.
@@ -146,6 +160,7 @@ References resolve against packaged resources, never by fetching their `$id` URL
 
 | Schema resource | Product / current identifier |
 |---|---|
+| `source_description.schema.json` | Logical image discovery (`omeify.source/1`) |
 | `dataset_write_report.schema.json` | Explicit complete/ranged stack writer: `omeify.dataset_write/1` |
 | `dataset_operation_report.schema.json` | Explicit stack convert/mutate: `omeify.dataset_operation/1` |
 | `ome_zarr_dataset_profile.schema.json` | Canonical TCZYX NGFF 0.5 stack attributes, distinct from 2D profile |

@@ -45,7 +45,11 @@ image. `series=` selects a declared image/series, not a Z plane. For local CZI,
 use `input_type="czi"`; `series=` selects the zero-based ordinal of sorted CZI
 scene IDs.
 
-Constructors are lazy. Entering the dataset discovers metadata without decoding
+As of 0.27, `open_dataset(path)` also works for plain and vendor TIFF
+profiles. NDPI and NDPIS expose focal planes. Other newly supported TIFF
+profiles have no Z/T selectors. These readers use on-demand decoding.
+A concrete profile skips the automatic header probe.
+Entering the dataset discovers metadata without decoding
 pixels. `plane()` returns an unopened, immutable, borrowed Image. Closing that
 Image does not close or clear the dataset. Keep the owning dataset open until
 all its consumers have finished. Closing/reopening invalidates old views.

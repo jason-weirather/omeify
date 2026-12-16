@@ -41,6 +41,33 @@ OME-TIFF without installing Omeify.
 [Metadata and MITI](#metadata-minimization-and-miti-alignment) ·
 [Python library](#python-library) · [Charter](CHARTER.md) · [Reference][reference]
 
+## Read an image from a notebook or application
+
+Use `open_image` to read a region of a single observation. The same call
+works on supported TIFF, BigTIFF, OME-TIFF, SVS, QPTIFF, CZI, NDPI, NDPIS and
+OME-Zarr inputs. Set a profile only when you need a specific interpretation.
+
+```python
+import omeify
+
+with omeify.open_image("slide.svs") as image:
+    print(image.image_type, image.axes, image.shape, image.pixel_size)
+    print(image.channel_names)
+    patch = image.read_region(0, 128, 0, 256)
+```
+
+`describe_source(path)` lists available images without reading pixels.
+`open_dataset(path)` gives a viewer one session for navigating levels and
+focal planes. Check `image.image_type` for RGB, multichannel or label semantics
+and `image.axes` for the array layout. Three separate intensity channels stay
+separate. [Image access and profile resolution](docs/image_sources.md#opening-a-file)
+covers selection, calibration and ambiguity.
+
+```bash
+omeify inspect slide.qptiff --images --json
+omeify convert slide.qptiff -o slide.ome.tif
+```
+
 ## Hamamatsu NDPI and NDPIS input (0.26)
 
 ```bash
@@ -60,8 +87,8 @@ the project's version bounds.
 
 CZI is included in the normal installation through the pure-Python
 [`czifile`](https://github.com/cgohlke/czifile) reader. There is no format extra.
-Use `--type czi` for conversion or `input_type="czi"` for Python source selection;
-inspection recognizes the CZI file header. Output stays OME-TIFF or OME-Zarr.
+Omeify recognizes the CZI header. To pin this profile, use `--type czi`
+or `input_type="czi"`. Output stays OME-TIFF or OME-Zarr.
 
 ```bash
 omeify inspect image.czi
@@ -107,7 +134,7 @@ omeify version
 The package-index release may lag this checkout; use the revision matching the
 API documented here. **0.24.3** is the source compatibility checkpoint for
 Python 3.11 and NumPy 1.x; **0.21.0** remains the Python 3.10 checkpoint. Install
-0.26 in a fresh environment when an analysis stack still needs those older
+0.27 in a fresh environment when an analysis stack still needs those older
 numerical dependencies.
 
 For development, install `python -m pip install -e '.[dev]'` and run
@@ -233,6 +260,8 @@ for studying an acquisition's actual physical sampling or irregular plane positi
 
 | Input | `--type` | Image representation |
 |---|---|---|
+| Plain TIFF or BigTIFF | `tiff` | YX, declared CYX or RGB |
+| Akoya QPTIFF | `qptiff` | Resolve the selected series as RGB or planar |
 | Akoya multiplex QPTIFF | `qptiff_mif` | Planar multiplex |
 | Akoya Fusion multiplex QPTIFF | `qptiff_fusion` | Planar multiplex |
 | Indica Labs/HALO mIF TIFF | `indica_mif` | Planar multiplex |

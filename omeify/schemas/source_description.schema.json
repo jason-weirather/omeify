@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jason-weirather/omeify/schemas/source_description.schema.json",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "images", "backing_paths", "unavailable"],
+  "properties": {
+    "schema": {"const": "omeify.source/1"},
+    "images": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/image"}},
+    "backing_paths": {"type": "array", "items": {"type": "string"}},
+    "unavailable": {
+      "type": "array", "items": {
+        "type": "object", "additionalProperties": false, "required": ["series", "reason"],
+        "properties": {"series": {"type": "integer", "minimum": 0}, "reason": {"type": "string"}}
+      }
+    }
+  },
+  "$defs": {
+    "shape": {"type": "array", "minItems": 2, "maxItems": 3, "items": {"type": "integer", "minimum": 1}},
+    "pair": {"type": ["array", "null"], "minItems": 2, "maxItems": 2, "items": {"type": "number"}},
+    "size": {
+      "type": ["object", "null"], "additionalProperties": false, "required": ["x", "y", "unit"],
+      "properties": {
+        "x": {"type": "number", "exclusiveMinimum": 0}, "y": {"type": "number", "exclusiveMinimum": 0},
+        "unit": {"type": "string"}
+      }
+    },
+    "axis": {
+      "type": ["object", "null"], "additionalProperties": false,
+      "required": ["name", "size", "kind", "unit", "scale", "origin"],
+      "properties": {
+        "name": {"enum": ["Z", "T"]}, "size": {"type": "integer", "minimum": 1},
+        "kind": {"enum": ["space", "time"]}, "unit": {"type": ["string", "null"]},
+        "scale": {"type": ["number", "null"], "exclusiveMinimum": 0}, "origin": {"type": ["number", "null"]}
+      }
+    },
+    "level": {
+      "type": "object", "additionalProperties": false,
+      "required": ["index", "shape", "axes", "pixel_size", "downsample_yx", "offset_yx", "origin_yx"],
+      "properties": {
+        "index": {"type": "integer", "minimum": 0}, "axes": {"enum": ["YXS", "YX", "CYX"]},
+        "shape": {"$ref": "#/$defs/shape"}, "pixel_size": {"$ref": "#/$defs/size"},
+        "downsample_yx": {"$ref": "#/$defs/pair"}, "offset_yx": {"$ref": "#/$defs/pair"},
+        "origin_yx": {"$ref": "#/$defs/pair"}
+      }
+    },
+    "image": {
+      "type": "object", "additionalProperties": false,
+      "required": ["series", "name", "input_type", "image_type", "axes", "shape", "dtype",
+                   "channel_names", "pixel_size", "levels", "z", "t", "focus_offsets_nm"],
+      "properties": {
+        "series": {"type": "integer", "minimum": 0}, "name": {"type": ["string", "null"]},
+        "input_type": {"$ref": "report_common.schema.json#/$defs/conversion_options/properties/input_type"},
+        "image_type": {"enum": ["multichannel", "rgb", "label"]},
+        "axes": {"enum": ["YXS", "YX", "CYX"]}, "shape": {"$ref": "#/$defs/shape"},
+        "dtype": {"type": "string"}, "channel_names": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+        "pixel_size": {"$ref": "#/$defs/size"}, "levels": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/level"}},
+        "z": {"$ref": "#/$defs/axis"}, "t": {"$ref": "#/$defs/axis"},
+        "focus_offsets_nm": {"type": ["array", "null"], "items": {"type": "integer"}}
+      }
+    }
+  }
+}

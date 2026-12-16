@@ -21,7 +21,8 @@ from .io.ome_tiff_writer import JPEGSubsampling
 from .io.ome_zarr.store import is_remote, location
 from .io.output import OutputFormat, image_writer
 from .io.pixel_size import PixelSize
-from .io.source_reader import InputType, source_reader
+from .io.resolution import resolve_input_type
+from .io.source_reader import InputSelection, source_reader
 from .path_safety import paths_overlap
 from .regions import (
     MAX_GEOJSON_CHARS,
@@ -78,7 +79,7 @@ def crop(
     input_path: str | Path, output_path: str | Path, *,
     bounds: Sequence[int] | None = None,
     geojson: Mapping[str, Any] | list[Any] | str | Path | None = None,
-    input_type: InputType = "ome_tiff", series: int = 0,
+    input_type: InputSelection = "auto", series: int = 0,
     output_format: OutputFormat = "ome_tiff", group: str = "",
     z: int | None = None, t: int | None = None, image_type: str | None = None,
     intrinsic_only: bool = False, storage_options: dict | None = None,
@@ -153,6 +154,7 @@ def crop(
     regions = parse_regions(document)
     outputs = group_outputs(regions, output_path, shatter=shatter, output_format=output_format)
     index_width = max(2, len(str(len(regions))))
+    input_type = resolve_input_type(source_path, input_type=input_type, series=series)
     reader = source_reader(
         source_path, input_type=input_type, series=series, channel_name_field=channel_name_field,
         group=group, z=z, t=t, image_type=image_type, intrinsic_only=intrinsic_only,

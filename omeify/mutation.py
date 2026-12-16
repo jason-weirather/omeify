@@ -28,7 +28,8 @@ from .io._writer.precision import float32_significant_bits
 from .io.base import MultichannelImage
 from .io.ome_tiff_writer import DownsampleMethod
 from .io.pixel_size import PixelSize
-from .io.source_reader import MUTATION_INPUT_TYPES, MutationInputType, source_reader
+from .io.resolution import resolve_input_type
+from .io.source_reader import MUTATION_INPUT_TYPES, MutationSelection, source_reader
 from .provenance import readable_runtime
 from .reports import complete_report
 from .io.output import OutputFormat, image_writer
@@ -51,7 +52,7 @@ def mutate(
     input_path: str | Path,
     output_path: str | Path,
     *,
-    input_type: MutationInputType,
+    input_type: MutationSelection = "auto",
     dtype: TargetDType | None = None,
     float32_mantissa_bits: int | None = None,
     range_mode: RangeMode | None = None,
@@ -97,6 +98,7 @@ def mutate(
     selects a new local NGFF 0.5 / Zarr v3 store.
     """
 
+    input_type = resolve_input_type(input_path, input_type=input_type, series=series)
     if not isinstance(preserve_rois, bool):
         raise TypeError("preserve_rois must be bool")
     if preserve_rois and (input_type != "ome_tiff" or output_format != "ome_tiff"):

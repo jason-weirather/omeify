@@ -54,6 +54,11 @@ class FileImage(Image):
         self._ensure_open()
         return "big" if self._file_source._tiff.byteorder == ">" else "little"
 
+    def cache_info(self) -> dict:
+        """Statistics for the active regional read cache."""
+        self._ensure_open()
+        return self._file_source.cache_info()
+
     def inspect(self) -> TiffInspector | NdpisInspector | CziInspector:
         """Return file diagnostics using the current handle; never read image pixels."""
         self._ensure_open()

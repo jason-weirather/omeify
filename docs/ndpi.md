@@ -109,8 +109,17 @@ require a plane selection. `inspect` lists offsets in nm in ascending order.
 For offsets −100, 0 and +100 nm, select the middle plane with
 `omeify convert stack.ndpi --type ndpi --z-index 1 -o middle.ome.tif`
 or `NDPIReader("stack.ndpi", z=1)`. An index is an ordinal, not a signed
-distance. These profiles support one 2D observation per operation. Full Z/T
-dataset export, time selection and floating-point mutation are outside scope.
+distance. Single-image operations including `convert` still require this
+selection for a multifocal slide.
+
+Use `omeify.open_dataset(path)` to navigate compatible focal planes on
+one open set of handles. The session checks common magnification, signal
+interpretation, calibration and geometry. It exposes only shared safe levels.
+`omeify.describe_source(path).images[0].focus_offsets_nm` reports the measured
+offsets when present. `dataset.acquisition_plane(z=i)` retains individual
+offsets even for an irregular grid. A regular measured grid supplies scale
+and origin in µm. Use `OMETiffWriter.write_dataset` for a compatible regular
+stack. Time selection and floating-point mutation remain outside scope.
 
 Physical spacing comes from calibrated TIFF X/Y resolution tags in cm or inches.
 Without usable XY spacing the image remains readable in pixels. Export requires

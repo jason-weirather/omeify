@@ -7,8 +7,6 @@ import json
 from contextlib import ExitStack
 from pathlib import Path
 
-import tifffile
-
 from ._pyramid_inspection import failed_assessment
 from .inspection import (
     TiffInspector,
@@ -22,6 +20,7 @@ from .inspection import (
 )
 from .io.image_metadata import integer
 from .io.ndpis import read_ndpis
+from .io.tiff import open_tiff
 from .reports import complete_report, report_validator
 
 _SCHEMA = "ndpis_inspection.schema.json"
@@ -219,7 +218,7 @@ class NdpisInspector:
         if self._report is None:
             with ExitStack() as stack:
                 files = tuple(
-                    stack.enter_context(tifffile.TiffFile(path, _multifile=False))
+                    stack.enter_context(open_tiff(path))
                     for path in read_ndpis(self.path)
                 )
                 self._report = self._describe(files)

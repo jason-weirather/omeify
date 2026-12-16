@@ -8,6 +8,7 @@ from __future__ import annotations
 from concurrent.futures import CancelledError
 from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from threading import Condition, RLock
 from typing import Self
 from weakref import WeakSet
@@ -584,9 +585,24 @@ class ImageDataset:
         return ImageDataset(SelectedDatasetSource(self, z=z, t=t, channels=channels, bounds=bounds))
 
 
-def open_dataset(path, *, input_type, series=0, group="", image_type=None,
-                 intrinsic_only=False, storage_options=None, cache_bytes=DEFAULT_CACHE_BYTES):
-    """Construct an unopened source session without requiring a Z/T selection."""
+def open_dataset(
+    path: str | Path, *, input_type: str = "auto", series: int = 0, group: str = "",
+    image_type: str | None = None, channel_name_field: str | None = None,
+    intrinsic_only: bool = False, storage_options: dict | None = None,
+    cache_bytes: int = DEFAULT_CACHE_BYTES,
+) -> ImageDataset:
+    """Construct an unopened source session without requiring a Z/T selection.
+
+    Automatic profile resolution reads metadata only. A session owns a shared
+    regional cache. Use plane() to borrow a 2D observation within its lifetime.
+    """
+    from .resolution import resolve_input_type
+    from .source_reader import source_reader
+
+    series = integer(series, "series")
+    input_type = resolve_input_type(path, input_type=input_type, series=series)
+    if channel_name_field is not None and input_type != "qptiff_fusion":
+        raise ValueError("channel_name_field is only valid for qptiff_fusion input")
     if input_type == "czi":
         if group or intrinsic_only or storage_options is not None or "://" in str(path):
             raise ValueError("CZI dataset access requires a local, self-contained file")
@@ -608,7 +624,17 @@ def open_dataset(path, *, input_type, series=0, group="", image_type=None,
         from ._tiff_sources.ome import OMESource
         return ImageDataset(OMESource(path, series=series, labels=image_type == "label",
             cache_bytes=cache_bytes, _allow_default_selection=True))
-    raise ValueError("Dataset access requires input_type='ome_tiff', 'ome_zarr' or 'czi'")
+    from ._tiff_sources.dataset import TiffDatasetSource
+
+    # Establish the common focal grid from the first observation. Accessing
+    # any actual non-singleton plane still requires an explicit Z selection.
+    reader = source_reader(
+        path, input_type=input_type, series=series, group=group, image_type=image_type,
+        channel_name_field=channel_name_field, intrinsic_only=intrinsic_only,
+        storage_options=storage_options, cache_bytes=cache_bytes,
+        z=0 if input_type in {"ndpi", "ndpis"} else None,
+    )
+    return ImageDataset(TiffDatasetSource(reader._file_source))
 
 
 class PlaneReaderMixin:

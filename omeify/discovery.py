@@ -1,0 +1,129 @@
+"""Logical image discovery through the same sessions used to navigate pixels."""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+import numpy as np
+
+from .io.dataset import open_dataset
+from .io.dataset_metadata import AxisInfo
+from .io.image_metadata import ImageLevel, integer
+from .io.pixel_size import PixelSize
+from .io.resolution import resolve_input_type
+from .io.source_reader import InputSelection, InputType
+from .io.spec import ImageType
+from .reports import complete_report, report_containers
+from .terminal import escape_terminal
+
+
+@dataclass(frozen=True, slots=True)
+class ImageDescription:
+    """Detached 2D image contract and available selectors for one logical series."""
+
+    series: int
+    name: str | None
+    input_type: InputType
+    image_type: ImageType
+    axes: str
+    shape: tuple[int, ...]
+    dtype: np.dtype
+    channel_names: tuple[str, ...]
+    pixel_size: PixelSize | None
+    levels: tuple[ImageLevel, ...]
+    z: AxisInfo | None
+    t: AxisInfo | None
+    focus_offsets_nm: tuple[int, ...] | None
+
+
+@dataclass(frozen=True, slots=True)
+class SourceDescription:
+    """Addressable series and local dependencies, with no live reader handles."""
+
+    images: tuple[ImageDescription, ...]
+    backing_paths: tuple[Path, ...]
+    unavailable: tuple[tuple[int, str], ...]
+
+    def to_dict(self) -> dict:
+        """Build a detached, schema-validated JSON document."""
+        images = []
+        for image in self.images:
+            item = asdict(image)
+            item["dtype"] = image.dtype.name
+            images.append(item)
+        # Convert immutable tuples, including nested level geometry, to JSON arrays.
+        report = {
+            "images": images,
+            "backing_paths": [str(path) for path in self.backing_paths],
+            "unavailable": [{"series": i, "reason": reason} for i, reason in self.unavailable],
+        }
+        return complete_report(report_containers(report), "source_description.schema.json")
+
+    def render_text(self) -> str:
+        lines = []
+        for image in self.images:
+            size = image.pixel_size
+            sampling = f"{size.x:g} × {size.y:g} {size.unit} (X,Y)" if size else "unknown"
+            selectors = [f"{axis.name}={axis.size}" for axis in (image.z, image.t) if axis]
+            if image.focus_offsets_nm:
+                selectors.append(f"focus (nm)={list(image.focus_offsets_nm)}")
+            lines.extend([
+                f"[{image.series}] {image.name or ''} {image.input_type} {image.image_type} "
+                f"{image.axes} {image.shape} {image.dtype.name}",
+                f"  Channels {list(image.channel_names)}",
+                f"  Pixel size {sampling}, {len(image.levels)} level(s) " + " ".join(selectors),
+            ])
+        lines.extend(f"[{i}] Unavailable: {reason}" for i, reason in self.unavailable)
+        return "\n".join(escape_terminal(line.rstrip()) for line in lines)
+
+
+def describe_source(
+    path: str | Path,
+    *,
+    input_type: InputSelection = "auto",
+    series: int | None = None,
+    group: str = "",
+    image_type: str | None = None,
+    channel_name_field: str | None = None,
+    intrinsic_only: bool = False,
+    storage_options: dict | None = None,
+) -> SourceDescription:
+    """Inspect reader-visible images without materializing pixels.
+
+    By default, enumerate the series advertised by the primary reader. Later
+    unsupported series are reported separately and never renumbered. Request
+    a particular series to inspect only that image or diagnose a failure.
+    """
+    def describe(index: int):
+        profile = resolve_input_type(path, input_type=input_type, series=index)
+        with open_dataset(
+            path, input_type=profile, series=index, group=group,
+            image_type=image_type, channel_name_field=channel_name_field,
+            intrinsic_only=intrinsic_only, storage_options=storage_options,
+        ) as dataset:
+            names = dataset._source.series_names()
+            z, t = dataset.axis_info("Z"), dataset.axis_info("T")
+            # Plane zero supplies XY geometry without selecting pixels for the caller.
+            with dataset.plane(z=0 if z else None, t=0 if t else None) as plane:
+                image = ImageDescription(
+                    series=index, name=names[index], input_type=profile,
+                    image_type=plane.image_type, axes=plane.axes, shape=plane.shape,
+                    dtype=plane.dtype, channel_names=plane.channel_names,
+                    pixel_size=plane.pixel_size, levels=plane.levels, z=z, t=t,
+                    focus_offsets_nm=getattr(dataset._source, "focus_offsets_nm", None),
+                )
+            return image, len(names), dataset.backing_paths
+
+    first = 0 if series is None else integer(series, "series")
+    primary, count, paths = describe(first)
+    images = [primary]
+    unavailable = []
+    if series is None:
+        for index in range(1, count):
+            try:
+                image, _, _ = describe(index)
+            except (ValueError, TypeError, IndexError, NotImplementedError) as exc:
+                unavailable.append((index, str(exc)))
+            else:
+                images.append(image)
+    return SourceDescription(tuple(images), tuple(paths), tuple(unavailable))

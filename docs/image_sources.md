@@ -1,5 +1,137 @@
 # Images and sources
 
+## Opening a file
+
+Use the same access functions for vendor images, standard OME products and
+plain TIFFs. Calls accept a string or a path-like object. Automatic selection
+reads headers before constructing a reader. A concrete `input_type` bypasses
+this probe. Enter the returned image or dataset as a context manager. Regional
+pixel reads happen inside the context. Calling `describe_source` first is optional.
+
+| Task | Public interface | Result |
+|---|---|---|
+| List images | `omeify.describe_source(path)` | Detached `SourceDescription` with logical images and backing files |
+| Read pixels | `omeify.open_image(path, series=0)` | One 2D observation with regional reads, channels, levels and calibration |
+| Navigate planes | `omeify.open_dataset(path, series=0)` | Shared session with axes and a bounded read cache |
+| Normalize | `omeify.convert(path, destination)` | A verified OME product and a conversion report |
+
+### Inspect, then select
+
+```python
+import omeify
+
+path = "slide.qptiff"
+source = omeify.describe_source(path)
+for item in source.images:
+    print(item.series, item.name, item.input_type, item.image_type)
+    print(item.axes, item.shape, item.dtype, item.channel_names)
+    print(item.pixel_size, len(item.levels), item.z, item.t)
+
+print(source.unavailable)
+print(source.backing_paths)
+```
+
+Each `ImageDescription` uses the same plane axes and shape as `open_image`.
+Its `levels` describe the usable XY pyramid. Per-level scale, offset and
+origin retain their existing coordinate conventions. A missing `z` or `t`
+axis is `None`. For an axis with more than one position, supply a zero-based
+index to open a 2D image. Use `dataset.levels` for the full multidimensional
+level descriptions.
+
+Discovery opens a metadata session per advertised series. For files with many
+images, pass `series=i` to inspect just one. Use each item's original
+`series` index when opening it. The primary or explicitly selected image must
+be readable. Other unsupported series are reported as `(series, reason)` in
+`unavailable`. Series names can identify associated images such as an SVS
+thumbnail. A slide label photographed by a scanner is a color image and has
+different semantics from a categorical label mask. NDPI associated images
+remain available in the raw inspector only.
+
+### Read a region
+
+```python
+def rgb_patch(path, *, series=0, z=None, t=None):
+    with omeify.open_image(path, series=series, z=z, t=t) as image:
+        if image.image_type != "rgb":
+            raise ValueError("This operation requires RGB")
+        if image.pixel_size is None:
+            raise ValueError("This operation requires calibrated pixels")
+        return image.read_region(0, 128, 0, 256)
+```
+
+Test application requirements against the opened data. Reader classes
+can represent more than one kind of image. Check dtype separately for models
+that require uint8. For channel selection use `image.channel_names` and the
+existing `channels=` argument of `read_region`. Bounds are half-open, in
+`y0, y1, x0, x1` order at the chosen level. Cache counters are available
+through `cache_info()` on both direct file readers and dataset sessions.
+
+| `image_type` | `axes` | Logical channels |
+|---|---|---|
+| `rgb` | `YXS` | One channel with three color samples |
+| `multichannel` | `YX` or `CYX` | One or more independent intensity channels |
+| `label` | `YX` | One categorical integer raster |
+
+### Navigate without reopening
+
+```python
+with omeify.open_dataset("stack.ndpi") as dataset:
+    z_axis = dataset.axis_info("Z")
+    for index in range(z_axis.size):
+        with dataset.plane(z=index) as image:
+            patch = image.read_region(0, 128, 0, 256)
+            print(index, patch.shape)
+```
+
+For a source with no Z or T dimension, call `dataset.plane()`. Passing an
+index for an absent axis fails. The block API retains singleton dimensions
+in its normalized layout. The local TIFF adapters for vendor and
+plain images read on demand. See [dataset navigation](z_t_support.md) and
+[NDPI focal planes](ndpi.md#geometry-and-limits).
+
+### How Omeify resolves input
+
+The default `input_type="auto"` applies to the three entry points above and
+to `convert`, `crop`, `mutate`, `extract_rgb` and `probe_rgb`. Their CLI
+counterparts use `--type`. Operation-specific restrictions still apply.
+`omeify.INPUT_SELECTIONS` lists the general input choices for application
+menus. A conversion report records the concrete reader profile. A saved
+selection should keep the path, group if applicable, series, explicit Z/T
+indices and any interpretation options alongside that profile. Include all
+`backing_paths` in local file identity checks, especially for NDPIS.
+
+* Header signatures identify CZI and TIFF. Supported store roots use the
+  OME-Zarr reader. Only OME-Zarr supports remote input. The NDPIS parser
+  checks explicit membership. An individual NDPI remains a single source.
+* TIFF tags and recognized descriptions identify OME-TIFF and vendor
+  profiles. Conflicting signatures require an explicit choice. Reader
+  validation errors propagate without retrying a less specific reader.
+* `input_type="qptiff"` requires QPI metadata and resolves the selected
+  series. A validated RGB page uses `qptiff_he`. Separate MINISBLACK
+  pages use `qptiff_mif` with Name fields. A direct Biomarker field on
+  any channel selects `qptiff_fusion` and its Biomarker, Name, generated
+  name precedence. Pin `qptiff_mif` to prefer Name throughout or
+  `qptiff_fusion` with `channel_name_field` for a specific naming policy.
+  These are decoder policies. The profile establishes neither stain nor
+  scanner model.
+* `tiff` handles plain TIFF and BigTIFF. Anonymous top-level pages are
+  separate images in IFD order, including when they have identical sizes.
+  Linked reduced SubIFDs are checked as pyramid candidates. Supported
+  explicit CYX metadata groups scalar pages. Interleaved color requires
+  validated RGB tags or a supported color decoder. Scalar pages must be
+  MINISBLACK. Unsupported orientation, alpha, planar RGB, ambiguous
+  dimensions and plain Z/T stacks are rejected. Use the existing
+  `tiff_rgb` profile to require exactly one uint8 RGB page without SubIFDs.
+* Preserve the distinction between an interpretation and a requirement.
+  `image_type="label"` explicitly interprets suitable OME-TIFF integers as
+  categories. OME-Zarr also supports its documented interpretation overrides.
+  A three-channel assay does not become an RGB image automatically. Use
+  `extract_rgb` to reconstruct RGB from deliberately selected scalar channels.
+  Unknown XY calibration remains unknown during reads. Supply `pixel_size=`
+  to convert an uncalibrated image.
+
+## Image and dataset sources
+
 Omeify retains two deliberately distinct source interfaces. An **Image** backed
 by **ImageSource** represents a fixed 2D observation (YX, CYX or YXS). An
 **ImageDataset** backed by **DatasetSource** describes native Z/T observations and

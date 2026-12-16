@@ -139,6 +139,10 @@ class ZarrSource(ImageSource):
     def backing_paths(self):
         return () if is_remote(self.path) else (Path(self.path),)
 
+    def series_names(self):
+        self._ensure_open()
+        return tuple(entry[2] for entry in self.entries)
+
     def _open(self):
         import zarr
 
@@ -346,7 +350,7 @@ class OMEZarrReader(PlaneReaderMixin, Image):
     @property
     def series_names(self):
         self._ensure_open()
-        return tuple(e[2] for e in self._source.entries)
+        return self._source.series_names()
 
     @property
     def series_name(self):

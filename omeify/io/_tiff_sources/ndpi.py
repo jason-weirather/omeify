@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import math
+import warnings
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -17,8 +18,9 @@ from ..pixel_size import (
     consistent_tiff_resolution_pixel_size,
     pixel_size_from_tiff_resolution,
 )
+from ..pyramid import PyramidWarning
 from ..read_cache import DEFAULT_CACHE_BYTES
-from ..tiff import validate_ndpi_segments, validate_rgb_page
+from ..tiff import open_tiff, validate_ndpi_segments, validate_rgb_page
 from .base import TiffSource
 
 # Known CaptureMode values. tifffile corrects misleading RGB TIFF declarations
@@ -171,13 +173,13 @@ class NDPISource(TiffSource):
 
     def _open_tiff(self):
         if not self.manifest:
-            return super()._open_tiff()
+            return open_tiff(self.path)
         self._members = read_ndpis(self.path)
         others = tuple(
-            self._extra.enter_context(tifffile.TiffFile(path, _multifile=False))
+            self._extra.enter_context(open_tiff(path))
             for path in self._members[1:]
         )
-        first = tifffile.TiffFile(self._members[0], _multifile=False)
+        first = open_tiff(self._members[0])
         self.files = (first, *others)
         return first
 
@@ -185,6 +187,7 @@ class NDPISource(TiffSource):
         self.files = ()
         self._members = ()
         self._signals = ()
+        self._groups = ()
         try:
             super()._close()
         finally:
@@ -221,8 +224,13 @@ class NDPISource(TiffSource):
         self.z = self._requested_z or 0
         if self.z >= len(offsets):
             raise IndexError(f"NDPI z={self.z} outside {len(offsets)} available planes")
-        self.focus_nm = offsets[self.z]
-        maps = [group[self.focus_nm] for group in groups]
+        self.focus_offsets_nm = offsets
+        self._groups = groups
+        self._load_focus(groups, offsets[self.z])
+
+    def _load_focus(self, groups, offset: int | None) -> None:
+        self.focus_nm = offset
+        maps = [group[offset] for group in groups]
         self.magnifications = tuple(sorted(set().union(*maps), reverse=True))
         native = self.magnifications[0]
         if any(native not in pages for pages in maps):
@@ -244,6 +252,40 @@ class NDPISource(TiffSource):
             levels.append(tifffile.TiffPageSeries(pages, shape, first.dtype, axes, kind="ndpi"))
         self._series = levels[0]
         self._series.levels = levels
+
+    def dataset_metadata(self) -> ImageMetadata:
+        """Validate a common optical stack using the open files and their focus maps.
+
+        Focus positions are plane measurements in a dataset. Keeping one
+        selected offset in shared channel metadata would mislabel other planes.
+        """
+        if len(self.focus_offsets_nm) == 1:
+            return self.metadata
+
+        def shared(metadata: ImageMetadata, signals: tuple[_Signal, ...]) -> ImageMetadata:
+            return replace(metadata, levels=metadata.levels[:1],
+                           channel_metadata=tuple(item.metadata() for item in signals))
+
+        reference = shared(self.metadata, self._signals)
+        native = self._level_pages(0)[0]
+        origin = tuple(_integer(native, code) for code in (65422, 65423))
+        levels = self.metadata.levels
+        for offset in self.focus_offsets_nm[1:]:
+            # Reuse the single-observation validator on already indexed pages.
+            # This temporary descriptor never opens a handle or reads pixels.
+            other = NDPISource(self.path, manifest=self.manifest, cache_bytes=0)
+            other._load_focus(self._groups, offset)
+            metadata = other._describe()
+            page = other._level_pages(0)[0]
+            if (shared(metadata, other._signals) != reference
+                    or tuple(_integer(page, code) for code in (65422, 65423)) != origin):
+                raise ValueError("NDPI focus planes disagree on signal, geometry or calibration")
+            if metadata.levels != levels or other.magnifications != self.magnifications:
+                levels = levels[:1]
+        if len(levels) < len(self.metadata.levels):
+            warnings.warn("NDPI focal pyramids differ. Only native level zero is available "
+                          "across the dataset.", PyramidWarning, stacklevel=3)
+        return replace(reference, levels=levels)
 
     def _describe(self):
         pages = self._level_pages(0)
@@ -318,11 +360,21 @@ class NDPISource(TiffSource):
         return ImageLevel(index, axes, shape, size, (step, step))
 
     def _read_region(self, y0, y1, x0, x1, *, level, channels):
+        return self.read_focus_region(y0, y1, x0, x1, z=self.z, level=level, channels=channels)
+
+    def read_focus_region(self, y0: int, y1: int, x0: int, x1: int, *,
+                          z: int, level: int, channels: tuple[int, ...]) -> np.ndarray:
+        offset, mag = self.focus_offsets_nm[z], self.magnifications[level]
+
+        def read(channel: int) -> np.ndarray:
+            page = self._groups[channel][offset][mag]
+            return self._page_reader(page).read_region(y0, y1, x0, x1)
+
         if self.metadata.axes == "YXS":
-            return super()._read_region(y0, y1, x0, x1, level=level, channels=channels)
+            return read(0)
         result = np.empty((len(channels), y1 - y0, x1 - x0), dtype=self.metadata.dtype)
         for dest, channel in enumerate(channels):
-            region = self._plane(channel, level).read_region(y0, y1, x0, x1)
+            region = read(channel)
             sample = self._signals[channel].sample
             result[dest] = region if sample is None else region[..., "RGB".index(sample)]
         return result
