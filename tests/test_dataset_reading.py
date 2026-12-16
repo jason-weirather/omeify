@@ -10,8 +10,10 @@ import pytest
 import tifffile
 from lxml import etree
 
-from omeify import (AxisInfo, Image, ImageDataset, OMETiffReader, PixelSize,
-                    PlaneRequest, PrefetchPolicy, open_dataset)
+from omeify import (
+    AxisInfo, Image, ImageDataset, PixelSize, PlaneRequest, PrefetchPolicy, open_dataset,
+)
+from omeify.io import OMETiffReader
 from omeify.io.read_cache import ReadCache
 
 SIZE = PixelSize(.5, .75, "µm")

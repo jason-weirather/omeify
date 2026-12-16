@@ -6,17 +6,10 @@ import pytest
 import tifffile
 from zarr_fixture import fixture as zarr_fixture
 
-from omeify import (
-    DEFAULT_CACHE_BYTES,
-    AkoyaFusionQPTiffReader,
-    AkoyaHEQPTiffReader,
-    AkoyaMIFQPTiffReader,
-    AperioSVSReader,
-    IndicaMIFTiffReader,
-    LeicaSCNHEReader,
-    OMETiffReader,
-    OMEZarrReader,
-    open_dataset,
+from omeify import DEFAULT_CACHE_BYTES, open_dataset
+from omeify.io import (
+    AkoyaFusionQPTiffReader, AkoyaHEQPTiffReader, AkoyaMIFQPTiffReader, AperioSVSReader,
+    IndicaMIFTiffReader, LeicaSCNHEReader, OMETiffReader, OMEZarrReader,
 )
 from omeify.io.source_reader import source_reader
 from omeify.io.tiff import TiffPlaneReader

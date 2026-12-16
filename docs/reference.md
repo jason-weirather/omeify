@@ -1197,7 +1197,10 @@ lists removed interfaces; there is no parallel compatibility API.
 
 ### Readers and lazy channels
 
-Use a format-specific reader in a context manager. The supported constructors are
+Start with `omeify.open_image(path)` in a context manager. Use
+`image.best_level(pixel_size=target)` for [physical resolution selection](image_sources.md#choose-a-physical-resolution).
+For explicit format constructors import from `omeify.io` as of 0.28.
+The available classes include `PlainTiffReader`,
 `AkoyaMIFQPTiffReader`, `AkoyaFusionQPTiffReader`, `AkoyaHEQPTiffReader`,
 `AperioSVSReader`, `NDPIReader`, `NDPISReader`, `CZIReader`,
 `LeicaSCNHEReader`, `IndicaMIFTiffReader`, `TiffRGBReader`,

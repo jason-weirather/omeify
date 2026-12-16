@@ -16,10 +16,10 @@ from PIL import ImageCms
 from click.testing import CliRunner
 
 from omeify import (
-    OMEImageSeries, OMEMultiSeriesWriter, OMETiffReader, OMETiffWriter,
-    OMEZarrCollectionWriter, OMEZarrReader, OMEZarrWriter, PixelSize, RGBImage,
-    concat, convert, crop,
+    OMEImageSeries, OMEMultiSeriesWriter, OMETiffWriter, OMEZarrCollectionWriter, OMEZarrWriter,
+    PixelSize, RGBImage, concat, convert, crop,
 )
+from omeify.io import OMETiffReader, OMEZarrReader
 from omeify.cli import main
 from omeify.io.ome_zarr.metadata import output_attributes, profile_errors
 from omeify.io.rgb_color import (

@@ -11,7 +11,8 @@ import tifffile
 from click.testing import CliRunner
 from report_fixture import multi_report_fixture
 
-from omeify import ImageLevel, MultichannelImage, OMETiffReader, PixelSize, crop
+from omeify import ImageLevel, MultichannelImage, PixelSize, crop
+from omeify.io import OMETiffReader
 from omeify.cli import main
 from omeify.regions import group_outputs, load_geojson, parse_regions, pixel_bounds, rectangle_feature
 
@@ -527,7 +528,7 @@ def test_input_and_geojson_aliases_cannot_be_output(input_file, tmp_path, writer
 @pytest.mark.parametrize("shatter", [None, "by_index", "by_name"])
 @pytest.mark.parametrize("kind", ["multichannel", "rgb", "label"])
 def test_real_crop_collection_roundtrip(tmp_path, kind, shatter):
-    from omeify import OMETiffLabelReader
+    from omeify.io import OMETiffLabelReader
 
     shape = (2, 48, 64) if kind == "multichannel" else (48, 64, 3) if kind == "rgb" else (48, 64)
     data = np.arange(np.prod(shape), dtype=np.uint16).reshape(shape)

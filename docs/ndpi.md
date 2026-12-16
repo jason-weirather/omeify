@@ -22,9 +22,9 @@ sibling set index is missing, stale or unreadable. Check the logical image
 and selected sample in `inspect` before exporting.
 
 ```python
-from omeify import NDPIReader
+from omeify import open_image
 
-with NDPIReader("slide.ndpi") as slide:
+with open_image("slide.ndpi") as slide:
     print(slide.image_type, slide.axes, slide.shape, slide.pixel_size)
     print(slide.channel_names, slide.channels[0].source_metadata)
     patch = slide.read_region(0, 512, 0, 512)
@@ -40,9 +40,9 @@ omeify convert panel.ndpis --type ndpis --named-channel DNA 0 --channel 2 -o sub
 ```
 
 ```python
-from omeify import NDPISReader
+from omeify import open_image
 
-with NDPISReader("panel.ndpis") as panel:
+with open_image("panel.ndpis") as panel:
     print(panel.backing_paths, panel.channel_names)
     patch = panel.read_region(0, 256, 0, 256, channels=[2, 0])
     print(panel.channels[0].source_metadata)
@@ -108,7 +108,7 @@ inspection only. Repeated magnifications at distinct focus offsets (65424)
 require a plane selection. `inspect` lists offsets in nm in ascending order.
 For offsets −100, 0 and +100 nm, select the middle plane with
 `omeify convert stack.ndpi --type ndpi --z-index 1 -o middle.ome.tif`
-or `NDPIReader("stack.ndpi", z=1)`. An index is an ordinal, not a signed
+or `open_image("stack.ndpi", z=1)`. An index is an ordinal, not a signed
 distance. Single-image operations including `convert` still require this
 selection for a multifocal slide.
 

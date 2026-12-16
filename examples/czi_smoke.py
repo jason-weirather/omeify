@@ -26,7 +26,7 @@ import tifffile
 import zarr
 from czifile import CziFile
 
-from omeify import CZIReader, convert, open_dataset
+from omeify import convert, open_dataset, open_image
 from omeify.czi_inspection import CziInspector
 from omeify.reports import validate_report
 
@@ -171,7 +171,7 @@ def main():
         # A reference plane checked into the source repository supplies an
         # additional pixel oracle independent of czifile's RGB reconstruction.
         green = np.load(args.directory / "RGB-8bit_Gplane.npy", allow_pickle=False)
-        with CZIReader(args.directory / "RGB-8bit.czi") as image:
+        with open_image(args.directory / "RGB-8bit.czi") as image:
             np.testing.assert_array_equal(image.asarray()[..., 1], green.squeeze())
     result = {"source_repository": REPOSITORY, "source_commit": COMMIT,
               "source_license": f"{BASE_URL}/LICENSE", "files": checked,

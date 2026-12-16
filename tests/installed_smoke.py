@@ -21,10 +21,10 @@ import zarr
 
 import omeify
 from omeify import (
-    CZIReader, LabelImage, MultichannelImage, OMEImageSeries, OMEMultiSeriesWriter,
-    OMETiffLabelReader, OMETiffReader, OMETiffWriter, OMEZarrReader, OMEZarrWriter,
-    PixelSize, RGBImage, ZarrInspector, convert,
+    LabelImage, MultichannelImage, OMEImageSeries, OMEMultiSeriesWriter, OMETiffWriter,
+    OMEZarrWriter, PixelSize, RGBImage, ZarrInspector, convert,
 )
+from omeify.io import CZIReader, OMETiffLabelReader, OMETiffReader, OMEZarrReader
 from omeify.reports import report_validator, validate_report
 from omeify.utils.ome_schema_validator import OMESchemaValidator
 

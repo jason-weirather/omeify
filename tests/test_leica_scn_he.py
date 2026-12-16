@@ -8,7 +8,8 @@ import pytest
 import tifffile
 from click.testing import CliRunner
 
-from omeify import LeicaSCNHEReader, OMETiffReader, convert
+from omeify import convert
+from omeify.io import LeicaSCNHEReader, OMETiffReader
 from omeify.cli import main
 from omeify.io import PyramidWarning
 from omeify.io.source_reader import source_reader

@@ -30,9 +30,9 @@ one scene; it does not concatenate scenes into a new canvas.
 For an ordinary 2D acquisition:
 
 ```python
-from omeify import CZIReader
+from omeify import open_image
 
-with CZIReader("image.czi", series=0) as image:
+with open_image("image.czi", series=0) as image:
     print(image.axes, image.shape, image.dtype, image.channel_names)
     patch = image.read_region(0, 128, 0, 128)
 ```

@@ -9,7 +9,8 @@ from click.testing import CliRunner
 from czi_fixture import write_czi
 from ndpi_helpers import write_ndpi, write_set
 
-from omeify import CziInspector, NDPIReader, NDPISReader, TiffInspector
+from omeify import CziInspector, TiffInspector
+from omeify.io import NDPIReader, NDPISReader
 from omeify.cli import main
 from omeify.io.tiff import TiffPlaneReader
 from omeify.ndpi_inspection import NdpisInspector

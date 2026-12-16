@@ -6,8 +6,11 @@ import pytest
 import tifffile
 from lxml import etree
 
-from omeify import (LabelImage, MultichannelImage, OMETiffReader, OMETiffWriter,
-                   OMEZarrReader, OMEZarrWriter, PixelSize, RGBImage, convert, mutate)
+from omeify import (
+    LabelImage, MultichannelImage, OMETiffWriter, OMEZarrWriter, PixelSize, RGBImage, convert,
+    mutate,
+)
+from omeify.io import OMETiffReader, OMEZarrReader
 from omeify.io.spec import OMEImageSpec
 from omeify.utils.generate_ome_xml import generate_ome_xml
 from zarr_fixture import fixture

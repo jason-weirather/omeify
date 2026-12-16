@@ -63,9 +63,9 @@ views. It is absent where an ordinary Image does not have a dataset selection.
 Existing reader calls remain valid:
 
 ```python
-from omeify import OMETiffReader, OMEZarrReader
+from omeify import open_image
 
-with OMETiffReader("input.ome.tif", z=12, t=3) as image:
+with open_image("input.ome.tif", z=12, t=3) as image:
     print(image.axis_info("Z"), image.source_levels)
     with image.plane(z=13, t=3) as other:
         patch = other.read_region(0, 64, 0, 64)

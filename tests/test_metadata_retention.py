@@ -14,11 +14,8 @@ import tifffile
 import zarr
 from click.testing import CliRunner
 
-from omeify import (
-    AkoyaFusionQPTiffReader, AkoyaMIFQPTiffReader,
-    OMEZarrReader, OMEZarrWriter,
-    PixelSize, RGBImage, ZarrInspector, convert, crop, mutate,
-)
+from omeify import OMEZarrWriter, PixelSize, RGBImage, ZarrInspector, convert, crop, mutate
+from omeify.io import AkoyaFusionQPTiffReader, AkoyaMIFQPTiffReader, OMEZarrReader
 from omeify.cli import main
 from omeify.io.akoya_qptiff import parse_akoya_qpi_channel_metadata
 from omeify.io.image_planes import ImagePlaneSource

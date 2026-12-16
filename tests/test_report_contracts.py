@@ -12,9 +12,10 @@ import tifffile
 from jsonschema import Draft202012Validator
 
 from omeify import (
-    LabelImage, MultichannelImage, OMEImageSeries, OMEMultiSeriesWriter,
-    OMETiffReader, OMETiffWriter, PixelSize, RGBImage, TiffInspector, convert, crop, mutate,
+    LabelImage, MultichannelImage, OMEImageSeries, OMEMultiSeriesWriter, OMETiffWriter, PixelSize,
+    RGBImage, TiffInspector, convert, crop, mutate,
 )
+from omeify.io import OMETiffReader
 from omeify import _version
 from omeify.io.source_reader import INPUT_TYPES
 from omeify.regions import rectangle_feature

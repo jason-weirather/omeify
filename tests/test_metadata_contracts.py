@@ -14,9 +14,9 @@ from click.testing import CliRunner
 from lxml import etree
 
 from omeify import (
-    MultichannelImage, OMEImageSeries, OMEZarrCollectionWriter, OMEZarrReader,
-    PixelSize, ZarrInspector,
+    MultichannelImage, OMEImageSeries, OMEZarrCollectionWriter, PixelSize, ZarrInspector,
 )
+from omeify.io import OMEZarrReader
 from omeify.cli import main
 from omeify.io.ome_zarr.metadata import output_attributes, profile_errors
 from omeify.io.ome_zarr.store import location

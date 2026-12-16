@@ -10,10 +10,10 @@ import pytest
 import tifffile
 
 from omeify import (
-    Image, ImageLevel, ImageMetadata, ImageSource, LabelImage, MultichannelImage,
-    OMEImageSeries, OMEMultiSeriesWriter, OMETiffLabelReader, OMETiffReader,
-    OMETiffWriter, PixelSize, RGBImage, TemporaryOMETiffWriter,
+    Image, ImageLevel, ImageMetadata, ImageSource, LabelImage, MultichannelImage, OMEImageSeries,
+    OMEMultiSeriesWriter, OMETiffWriter, PixelSize, RGBImage, TemporaryOMETiffWriter,
 )
+from omeify.io import OMETiffLabelReader, OMETiffReader
 
 from omeify.workflow import build_input_report
 

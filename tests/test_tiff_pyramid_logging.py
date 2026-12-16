@@ -6,7 +6,8 @@ import numpy as np
 import pytest
 import tifffile
 
-from omeify import AperioSVSReader, OMETiffReader, PixelSize
+from omeify import PixelSize
+from omeify.io import AperioSVSReader, OMETiffReader
 
 
 @pytest.mark.parametrize("kind", ["svs", "ome_tiff"])

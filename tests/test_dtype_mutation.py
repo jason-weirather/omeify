@@ -8,7 +8,8 @@ import pytest
 import tifffile
 from click.testing import CliRunner
 
-from omeify import OMETiffReader, PixelSize, mutate
+from omeify import PixelSize, mutate
+from omeify.io import OMETiffReader
 from omeify.cli import main
 from omeify.io._writer.precision import round_float32_mantissa
 

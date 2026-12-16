@@ -11,7 +11,8 @@ import tifffile
 from click.testing import CliRunner
 from lxml import etree
 
-from omeify import OMETiffReader, OMETiffWriter, PixelSize, TiffInspector
+from omeify import OMETiffWriter, PixelSize, TiffInspector
+from omeify.io import OMETiffReader
 from omeify import _calibration as calibration
 from omeify.cli import main
 from omeify.io._writer import WriterEngine, prepare_image

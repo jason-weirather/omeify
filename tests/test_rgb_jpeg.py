@@ -13,17 +13,10 @@ import tifffile
 from click.testing import CliRunner
 
 from omeify import (
-    LabelImage,
-    MultichannelImage,
-    OMEImageSeries,
-    OMEMultiSeriesWriter,
-    OMETiffReader,
-    OMETiffWriter,
-    PixelSize,
-    RGBImage,
-    TemporaryOMETiffWriter,
-    convert,
+    LabelImage, MultichannelImage, OMEImageSeries, OMEMultiSeriesWriter, OMETiffWriter, PixelSize,
+    RGBImage, TemporaryOMETiffWriter, convert,
 )
+from omeify.io import OMETiffReader
 from omeify.cli import main
 from omeify.io._writer.configuration import compression_settings
 from omeify.io._writer.model import PreparedImage

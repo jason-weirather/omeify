@@ -11,7 +11,8 @@ import pytest
 import tifffile
 from click.testing import CliRunner
 
-from omeify import OMETiffReader, TiffInspector
+from omeify import TiffInspector
+from omeify.io import OMETiffReader
 from omeify.cli import main
 
 

@@ -17,16 +17,8 @@ from click.testing import CliRunner
 from czi_fixture import Block, write_blocks, write_czi
 from czifile import CziFile, CziSubBlockSegmentData
 
-from omeify import (
-    CZIReader,
-    OMEZarrWriter,
-    PixelSize,
-    convert,
-    crop,
-    extract_rgb,
-    mutate,
-    open_dataset,
-)
+from omeify import OMEZarrWriter, PixelSize, convert, crop, extract_rgb, mutate, open_dataset
+from omeify.io import CZIReader
 from omeify.cli import main
 from omeify.czi_inspection import CziInspector, has_czi_signature
 from omeify.reports import validate_report

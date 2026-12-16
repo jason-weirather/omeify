@@ -5,7 +5,8 @@ import numpy as np
 import pytest
 import tifffile
 
-from omeify import ImageDataset, ImageMetadata, ImageSource, OMETiffReader
+from omeify import ImageDataset, ImageMetadata, ImageSource
+from omeify.io import OMETiffReader
 from omeify.io.dataset_source import DatasetSourceBase, check_dataset_source
 from omeify.io.dataset_metadata import AxisInfo, DatasetLevel
 

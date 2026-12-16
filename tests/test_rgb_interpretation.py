@@ -7,7 +7,8 @@ import numpy as np
 import pytest
 import tifffile
 
-from omeify import OMETiffReader, convert
+from omeify import convert
+from omeify.io import OMETiffReader
 from omeify.io import PyramidWarning
 from omeify.io.source_reader import source_reader
 from omeify.io.tiff import TiffPlaneReader

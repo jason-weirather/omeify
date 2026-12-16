@@ -68,56 +68,62 @@ omeify inspect slide.qptiff --images --json
 omeify convert slide.qptiff -o slide.ome.tif
 ```
 
-## Hamamatsu NDPI and NDPIS input (0.26)
+### Choose a physical resolution
 
-```bash
-omeify inspect slide.ndpi
-omeify convert slide.ndpi --type ndpi -o slide.ome.tif
-omeify inspect panel.ndpis
-omeify convert panel.ndpis --type ndpis -o panel.ome.tif
+```python
+import omeify
+
+with omeify.open_image("slide.svs") as image:
+    level = image.best_level(pixel_size=omeify.PixelSize(0.75, 0.75, "µm"))
+    print(level.index, level.pixel_size)
+    patch = image.read_region(0, 128, 0, 256, level=level.index)
 ```
 
-Use `NDPIReader` for one RGB slide or standalone fluorescence channel and
-`NDPISReader` for an ordered set. The [Hamamatsu guide](docs/ndpi.md) covers
-missing manifests, optical band selection and multi-focus slides. No new
-runtime packages are required. Install tifffile 2026.11.12 or newer within
-the project's version bounds.
+For a pyramid sampled at 0.25, 0.5 and 1 µm per pixel, this selects 0.5.
+Both axes must be at least as fine as requested. The returned patch uses
+the stored spacing. Resample separately if you need exactly 0.75 µm per
+pixel. See [physical level selection](docs/image_sources.md#choose-a-physical-resolution)
+for coordinate conventions and missing calibration.
 
-## CZI input and Python 3.12 (0.25)
+**Migrating to 0.28** · Use `omeify.open_image(path)` for ordinary reads,
+`omeify.open_dataset(path)` for navigation and `omeify.describe_source(path)`
+for discovery. Format-specific readers now live in `omeify.io`. Change
+`from omeify import OMETiffReader` to `from omeify.io import OMETiffReader`
+if you need the explicit constructor. Writer imports are unchanged.
 
-CZI is included in the normal installation through the pure-Python
-[`czifile`](https://github.com/cgohlke/czifile) reader. There is no format extra.
-Omeify recognizes the CZI header. To pin this profile, use `--type czi`
-or `input_type="czi"`. Output stays OME-TIFF or OME-Zarr.
+## Architecture
 
-```bash
-omeify inspect image.czi
-omeify convert image.czi --type czi -o image.ome.tif
-omeify convert image.czi --type czi --output-format ome_zarr -o image.ome.zarr
+```mermaid
+flowchart TD
+    A["Notebooks and downstream applications"]
+    A --> B["describe_source"]
+    A --> C["open_image"]
+    A --> D["open_dataset"]
+    B --> E["Profile resolution"]
+    C --> E
+    D --> E
+    E --> F["TIFF and vendor profiles"]
+    E --> G["CZI"]
+    E --> H["OME-Zarr"]
+    F --> I["Regional pixel access and caching"]
+    G --> I
+    H --> I
+    I --> J["ImageDataset"]
+    I --> K["Image"]
+    J -->|"Select plane"| K
+    K --> L["Channels and lazy views"]
+    K --> M["Image writers"]
+    L --> M
+    J --> M
+    M --> N["OME-TIFF"]
+    M --> O["OME-Zarr"]
+    N --> P["Verification and reports"]
+    O --> P
 ```
 
-The release raises the baseline to **Python 3.12** and **NumPy 2.1**, required by
-the CZI/codec stack. `czifile` shares the existing NumPy and imagecodecs
-infrastructure; no vendor SDK or Java runtime is needed. The
-[CZI guide](docs/czi.md) describes supported acquisitions, scene selection,
-regional reads, and limitations.
-
-## Z/T image stacks (0.23)
-
-`Image` remains a two-dimensional observation. `open_dataset()` adds persistent
-OME-TIFF/OME-Zarr source sessions, first-class Z/T axis metadata, borrowed plane
-Images, canonical logical block axes (`TCZYX`, `TZYXS`, `TZYX`) distinct from
-native storage axes, shared bounded caching and explicit optional read-ahead. Both writers
-have `write_dataset()` for regular stacks; Zarr adds explicit XY/XYZ and
-anisotropy-aware pyramids. `convert` preserves complete selected Z/T series by default;
-`mutate` makes explicit numerical changes over the selected extent. Multi-file TIFF is not included.
-
-See [Z/T source sessions, examples, and limitations](docs/z_t_support.md).
-Version 0.23 adds dependency-backed Z/T tests and 2D compatibility regressions.
-The [release checks](docs/development.md) describe baseline and independent interoperability
-validation. Existing 2D examples, defaults and methods below retain their meaning.
-Stack paths do not claim full parity for every existing CLI workflow or
-irregular acquisition data.
+Discovery stops at metadata. Images read requested regions on demand.
+For acquisition-specific details see [Hamamatsu slides and sets](docs/ndpi.md),
+[CZI scenes](docs/czi.md) and [Z/T navigation](docs/z_t_support.md).
 
 ## Installation
 
@@ -134,7 +140,7 @@ omeify version
 The package-index release may lag this checkout; use the revision matching the
 API documented here. **0.24.3** is the source compatibility checkpoint for
 Python 3.11 and NumPy 1.x; **0.21.0** remains the Python 3.10 checkpoint. Install
-0.27 in a fresh environment when an analysis stack still needs those older
+0.28 in a fresh environment when an analysis stack still needs those older
 numerical dependencies.
 
 For development, install `python -m pip install -e '.[dev]'` and run
@@ -598,7 +604,7 @@ and reads a DAPI patch back. Use a new filename when rerunning because
 from pathlib import Path
 
 import numpy as np
-from omeify import MultichannelImage, OMETiffReader, OMETiffWriter, PixelSize
+from omeify import MultichannelImage, open_image, OMETiffWriter, PixelSize
 
 path = Path("omeify-demo.ome.tif")
 values = np.arange(2 * 256 * 384, dtype=np.uint32).reshape(2, 256, 384)
@@ -614,7 +620,7 @@ with MultichannelImage.from_array(
         path, compression="Deflate", tile_size=128, overwrite=False,
     ).write(image)
 
-with OMETiffReader(path) as image:
+with open_image(path) as image:
     print(image.axes, image.shape, image.channel_names, image.pixel_size)
     dapi_patch = image.get_by_name("DAPI").read_region(0, 128, 0, 128)
 
@@ -626,16 +632,6 @@ settings belong to the **writer**. Constructors such as `.from_array()` return
 unopened images, so use a context manager or explicit `open()` / `close()`.
 Regional patches own their returned pixels; lazy channel and crop views still
 need the original image open. `.asarray()` deliberately requests a whole image.
-
-The same regional surface works with OME-Zarr:
-
-```python
-from omeify import OMEZarrReader
-
-with OMEZarrReader("slide.ome.zarr") as image:
-    print(image.channel_names, image.pixel_size, image.levels)
-    patch = image.read_region(0, 256, 0, 256)
-```
 
 `RGBImage.from_array(...)` and `LabelImage.from_array(...)` represent explicit
 RGB and categorical images; three scalar channels are never guessed to be RGB.

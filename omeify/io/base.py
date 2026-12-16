@@ -84,6 +84,39 @@ class Image:
         """
         return self._metadata.levels
 
+    def best_level(self, pixel_size: PixelSize) -> ImageLevel:
+        """Choose the coarsest calibrated XY level meeting both sampling limits.
+
+        The maximum pixel area minimizes source samples per physical region.
+        Equal areas prefer the earlier level. Unknown spacings are skipped.
+        Raises ValueError if no level suffices without upsampling. This operation
+        only selects a level. It does not resample pixels or establish alignment.
+        """
+        if not isinstance(pixel_size, PixelSize):
+            raise TypeError("pixel_size must be a PixelSize")
+        target = pixel_size.converted_to("µm")
+        best = None
+        best_area = 0.0
+        calibrated = False
+        for level in self.levels:
+            if level.pixel_size is None:
+                continue
+            spacing = level.pixel_size.converted_to("µm")
+            calibrated = True
+            if spacing.x > target.x or spacing.y > target.y:
+                continue
+            area = spacing.x * spacing.y
+            if best is None or area > best_area:
+                best = level
+                best_area = area
+        if not calibrated:
+            raise ValueError("Missing calibration. Use image.with_metadata(pixel_size=...) first.")
+        if best is None:
+            raise ValueError(
+                f"No level meets {target.x:g} × {target.y:g} µm (X, Y) without upsampling"
+            )
+        return best
+
     @property
     def origin_yx(self) -> tuple[float, float] | None:
         """Pixel-center (0,0) position in micrometers, or an unspecified local origin."""

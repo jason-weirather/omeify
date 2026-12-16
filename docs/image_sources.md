@@ -72,6 +72,37 @@ through `cache_info()` on both direct file readers and dataset sessions.
 | `multichannel` | `YX` or `CYX` | One or more independent intensity channels |
 | `label` | `YX` | One categorical integer raster |
 
+### Choose a physical resolution
+
+```python
+import omeify
+
+with omeify.open_image("slide.ndpi") as image:
+    target = omeify.PixelSize(500, 750, "nm")
+    level = image.best_level(pixel_size=target)
+    print(level.index, level.pixel_size, level.downsample_yx)
+    patch = image.read_region(0, 128, 0, 128, level=level.index)
+```
+
+The target gives **maximum pixel spacing in X, Y order**. After unit conversion
+both axes must meet their limits. For the target above a level sampled at
+0.5 × 0.8 µm fails the Y limit. Among qualifying levels the largest physical
+pixel area minimizes the number of source pixels for a given physical field.
+Ties retain the first level. The returned `ImageLevel` belongs to `image.levels`.
+This works on direct reads and on a selected `dataset.plane()`.
+
+Selection examines metadata only. It skips uncalibrated levels and never
+estimates spacing from raster dimensions. If no level is calibrated or every
+candidate would need upsampling, it raises `ValueError`. For independently
+known calibration, use `image.with_metadata(pixel_size=...)` before selection.
+
+Use bounds in the selected level's own pixels. A fixed 128-pixel crop covers
+a different physical field at each level. Consult `downsample_yx` and
+`offset_yx` for mapping to base pixel edges. Unknown alignment remains
+unknown. Selection avoids upsampling but cannot guarantee lossless encoding,
+equivalent optical detail or an exact output sampling interval. Use level
+zero for workflows that require original acquisition samples.
+
 ### Navigate without reopening
 
 ```python
@@ -195,12 +226,10 @@ image product. Views cannot silently remove that restriction.
 
 | Task | Canonical library operation |
 |---|---|
-| Read an OME intensity/RGB series | `with OMETiffReader(path, series=0) as image:` |
-| Read categorical labels | `with OMETiffLabelReader(path, series=0) as labels:` |
-| Read a vendor image | Its explicit reader, for example `LeicaSCNHEReader(path, series=1)` or `AkoyaFusionQPTiffReader(path)` |
-| Read [Hamamatsu slides and sets](ndpi.md) | `NDPIReader(path)` for a slide or member, `NDPISReader(path)` for an ordered set |
-| Read a CZI observation | `with CZIReader(path, series=0, z=..., t=...) as image:`; specify indices only for source axes that exist |
-| Read one ordinary RGB TIFF/BigTIFF page | `with TiffRGBReader(path) as image:`; standard physical TIFF tags supply calibration |
+| Read a 2D observation | `with open_image(path, series=0) as image:` |
+| Read categorical OME labels | `with open_image(path, image_type="label") as labels:` |
+| Navigate Z/T | `with open_dataset(path) as dataset:` |
+| Choose a calibrated resolution | `image.best_level(pixel_size=target)` |
 | Describe an existing intensity array | `MultichannelImage.from_array(array, axes="CYX", ...)` |
 | Describe RGB or labels | `RGBImage.from_array(...)` or `LabelImage.from_array(...)` |
 | Implement a procedural backend | Subclass `ImageSource`; implement `_read_region()` |
@@ -239,18 +268,17 @@ eight active readers can retain up to 4 GiB of cache payloads at the default.
 Set `cache_bytes` explicitly when worker count or the application's overall
 memory budget calls for a smaller allowance. `cache_bytes=0` disables retention.
 
-All OME readers, the vendor readers (including `AperioSVSReader` and `CZIReader`),
-`open_dataset()` and the `source_reader()` factory accept the override:
+Both `open_image()` and `open_dataset()` accept a cache budget.
 
 ```python
-from omeify import AperioSVSReader, OMETiffReader, open_dataset
+from omeify import open_dataset, open_image
 
 # A bounded allowance for each worker in a parallel extraction job.
-with AperioSVSReader("slide.svs", cache_bytes=64 * 1024**2) as image:
+with open_image("slide.svs", cache_bytes=64 * 1024**2) as image:
     patch = image.read_region(0, 256, 0, 256)
 
 # Leave more room for repeated high-plex reads when the application can afford it.
-with OMETiffReader("multiplex.ome.tif", cache_bytes=1024 * 1024**2) as image:
+with open_image("multiplex.ome.tif", cache_bytes=1024 * 1024**2) as image:
     patch = image.read_region(0, 256, 0, 256)
     print(image.cache_info())
 
@@ -282,12 +310,12 @@ has a channel called DAPI and at least two scalar channels.
 
 ```python
 from pathlib import Path
-from omeify import MultichannelImage, OMETiffReader, OMETiffWriter
+from omeify import MultichannelImage, open_image, OMETiffWriter
 
 out = Path("Scratch/omeify_library")
 out.mkdir(parents=True, exist_ok=True)
 
-with OMETiffReader("input.ome.tif") as image:
+with open_image("input.ome.tif") as image:
     print(image)
     print(image.channel_names)
     print(image.shape, image.axes, image.dtype)
@@ -689,7 +717,7 @@ inspection, not the generic `.levels` interface.
 ## 6. Metadata changes and writing policy
 
 ```python
-with OMETiffReader("uncalibrated.ome.tif") as raw:
+with open_image("uncalibrated.ome.tif") as raw:
     with raw.with_metadata(pixel_size=PixelSize(0.5, 0.5, "µm")) as calibrated:
         OMETiffWriter("calibrated.ome.tif", compression="Deflate").write(calibrated)
 ```

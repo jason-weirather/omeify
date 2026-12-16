@@ -8,12 +8,8 @@ import pytest
 import tifffile
 from lxml import etree
 
-from omeify import (
-    OMEImageSeries,
-    OMEMultiSeriesWriter,
-    OMETiffReader,
-    PixelSize,
-)
+from omeify import OMEImageSeries, OMEMultiSeriesWriter, PixelSize
+from omeify.io import OMETiffReader
 from omeify.utils.generate_ome_xml import OMEIFY_PROVENANCE_NAMESPACE
 
 _OME_NAMESPACE = "http://www.openmicroscopy.org/Schemas/OME/2016-06"

@@ -4,7 +4,8 @@ import numpy as np
 import pytest
 import tifffile
 
-from omeify import OMETiffReader, PixelSize
+from omeify import PixelSize
+from omeify.io import OMETiffReader
 from omeify.io import PyramidWarning
 
 

@@ -10,7 +10,8 @@ import pytest
 import tifffile
 from click.testing import CliRunner
 
-from omeify import OMETiffLabelReader, OMETiffReader, PixelSize, TiffInspector, open_dataset
+from omeify import PixelSize, TiffInspector, open_dataset
+from omeify.io import OMETiffLabelReader, OMETiffReader
 from omeify.cli import main
 from omeify.io import PyramidWarning
 from omeify.io._tiff_sources.bioformats import _rounded_integer_step, is_bioformats_creator

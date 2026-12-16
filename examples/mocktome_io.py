@@ -14,11 +14,10 @@ from omeify import (
     MultichannelImage,
     OMEImageSeries,
     OMEMultiSeriesWriter,
-    OMETiffLabelReader,
-    OMETiffReader,
     OMETiffWriter,
     PixelSize,
     RGBImage,
+    open_image,
 )
 
 
@@ -64,12 +63,12 @@ def run_example(
             OMEImageSeries("Nuclear truth", nuclei),
         ))
 
-    with OMETiffReader(mif_path) as actual:
+    with open_image(mif_path) as actual:
         np.testing.assert_array_equal(actual.asarray(), mif.data)
         assert actual.channel_names == tuple(mif.channel_names)
-    with OMETiffReader(products_path, series=0) as actual:
+    with open_image(products_path, series=0) as actual:
         np.testing.assert_array_equal(actual.asarray(), he.rgb)
-    with OMETiffLabelReader(products_path, series=1) as actual:
+    with open_image(products_path, series=1, image_type="label") as actual:
         np.testing.assert_array_equal(actual.asarray(), section.nucleus_labels)
     print(f"Wrote {mif_path.resolve()} and {products_path.resolve()}")
     return {

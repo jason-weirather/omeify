@@ -4,7 +4,8 @@ import pytest
 import tifffile
 from ndpi_helpers import write_ndpi, write_set
 
-from omeify import NDPIReader, NDPISReader, PixelSize, convert
+from omeify import PixelSize, convert
+from omeify.io import NDPIReader, NDPISReader
 from omeify.io import PyramidWarning
 from omeify.io.source_reader import source_reader
 from omeify.reports import validate_report

@@ -9,7 +9,8 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import numpy as np
 import pytest
 
-from omeify import OMEZarrReader, ZarrInspector, convert
+from omeify import ZarrInspector, convert
+from omeify.io import OMEZarrReader
 from zarr_fixture import fixture
 
 

@@ -7,6 +7,7 @@ from .channel import Channel
 from .image_metadata import ImageLevel, ImageMetadata
 from .image_source import ImageSource
 from .pixel_size import PixelSize
+from .plain_tiff import PlainTiffReader
 from .pyramid import PyramidWarning
 from .read_cache import DEFAULT_CACHE_BYTES
 from .tiff_rgb_reader import TiffRGBReader
@@ -54,6 +55,7 @@ __all__ = [
     "PyramidWarning",
     "RGBImage",
     "TemporaryOMETiffWriter",
+    "PlainTiffReader",
     "TiffRGBReader",
 ]
 

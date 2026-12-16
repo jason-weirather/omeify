@@ -11,14 +11,8 @@ import pytest
 import tifffile
 from click.testing import CliRunner
 
-from omeify import (
-    AkoyaFusionQPTiffReader,
-    OMETiffReader,
-    OMETiffWriter,
-    PixelSize,
-    TemporaryOMETiffWriter,
-    convert,
-)
+from omeify import OMETiffWriter, PixelSize, TemporaryOMETiffWriter, convert
+from omeify.io import AkoyaFusionQPTiffReader, OMETiffReader
 from omeify.cli import main
 
 

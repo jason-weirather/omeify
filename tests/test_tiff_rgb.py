@@ -11,7 +11,8 @@ import pytest
 import tifffile
 from click.testing import CliRunner
 
-from omeify import OMETiffReader, OMEZarrReader, PixelSize, TiffRGBReader, convert
+from omeify import PixelSize, convert
+from omeify.io import OMETiffReader, OMEZarrReader, TiffRGBReader
 from omeify.cli import main
 from omeify.io.source_reader import source_reader
 from omeify.io.tiff import TiffPlaneReader

@@ -292,9 +292,9 @@ No image, geometry, or previously written file is modified by upgrading.
 ```python
 from pathlib import Path
 
-from omeify import OMETiffReader, OMETiffWriter, crop
+from omeify import open_image, OMETiffWriter, crop
 
-with OMETiffReader("slide.ome.tiff") as image:
+with open_image("slide.ome.tiff") as image:
     # Library crop follows read_region's Y0,Y1,X0,X1 ordering, unlike CLI XYXY.
     with image.crop(5000, 7048, 10000, 12048) as roi:
         OMETiffWriter("one-roi.ome.tiff", compression="Deflate").write(roi)

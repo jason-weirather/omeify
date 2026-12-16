@@ -12,10 +12,12 @@ import pytest
 import zarr
 from click.testing import CliRunner
 
-from omeify import (ImageLevel, LabelImage, MultichannelImage, OMEImageSeries,
-                   OMEZarrCollectionWriter, OMEZarrLabelReader, OMEZarrReader,
-                   OMEZarrWriter, PixelSize, RGBImage, TemporaryOMEZarrWriter,
-                   ZarrInspector, convert, crop, mutate)
+from omeify import (
+    ImageLevel, LabelImage, MultichannelImage, OMEImageSeries, OMEZarrCollectionWriter,
+    OMEZarrWriter, PixelSize, RGBImage, TemporaryOMEZarrWriter, ZarrInspector, convert, crop,
+    mutate,
+)
+from omeify.io import OMEZarrLabelReader, OMEZarrReader
 from omeify.cli import main
 from omeify.io.ome_zarr.metadata import ArrayInfo, parse_image
 from omeify.io.ome_zarr.store import publish_directory

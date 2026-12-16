@@ -10,14 +10,9 @@ import tifffile
 from click.testing import CliRunner
 
 from omeify import (
-    ConcatSeries,
-    MultichannelImage,
-    OMEImageSeries,
-    OMEMultiSeriesWriter,
-    OMETiffReader,
-    PixelSize,
-    concat,
+    ConcatSeries, MultichannelImage, OMEImageSeries, OMEMultiSeriesWriter, PixelSize, concat,
 )
+from omeify.io import OMETiffReader
 from omeify.cli import main
 
 

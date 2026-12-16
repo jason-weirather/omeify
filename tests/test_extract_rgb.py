@@ -10,7 +10,8 @@ import pytest
 import tifffile
 from click.testing import CliRunner
 
-from omeify import MultichannelImage, OMETiffReader, PixelSize, RGBImage, extract_rgb, probe_rgb
+from omeify import MultichannelImage, PixelSize, RGBImage, extract_rgb, probe_rgb
+from omeify.io import OMETiffReader
 from omeify.cli import main
 from omeify.rgb_extraction import _open_rgb_source, decode_rgb
 from omeify.reports import complete_report, validate_report

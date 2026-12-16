@@ -11,7 +11,8 @@ import pytest
 import tifffile
 from lxml import etree
 
-from omeify import OMETiffReader, PixelSize, convert, crop, mutate, open_dataset
+from omeify import PixelSize, convert, crop, mutate, open_dataset
+from omeify.io import OMETiffReader
 from omeify.io.pixel_size import canonical_length_unit
 from omeify.reports import validate_report
 

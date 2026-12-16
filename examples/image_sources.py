@@ -16,10 +16,10 @@ from omeify import (
     MultichannelImage,
     OMEImageSeries,
     OMEMultiSeriesWriter,
-    OMETiffReader,
     OMETiffWriter,
     PixelSize,
     RGBImage,
+    open_image,
 )
 
 
@@ -81,7 +81,7 @@ def run_example(
         ).write(image)
         print("Regions after writing:", source.regions_evaluated)
 
-    with OMETiffReader(signal_path) as real:
+    with open_image(signal_path) as real:
         np.testing.assert_array_equal(
             real.read_region(100, 164, 200, 264, channels=[2, 0]), patch,
         )

@@ -110,9 +110,9 @@ rendered or reconstructed by this profile.
 ### Python access
 
 ```python
-from omeify import OMEZarrReader, OMEZarrWriter
+from omeify import open_image, OMEZarrWriter
 
-with OMEZarrReader("source.ome.zarr") as image:
+with open_image("source.ome.zarr") as image:
     print(image.ngff_version, image.axes, image.shape)
     print(image.channel_names, image.pixel_size, image.origin_yx)
     patch = image.read_region(100, 356, 200, 456, channels=[0, 2])
@@ -127,7 +127,7 @@ interpret an unmarked integer image as labels. Source-declared label or RGB
 semantics cannot be contradicted by an override.
 
 ```python
-with OMEZarrReader("plate.ome.zarr", group="A/1/0", t=2, z=4) as plane:
+with open_image("plate.ome.zarr", group="A/1/0", t=2, z=4) as plane:
     patch = plane.read_region(0, 256, 0, 256)
 ```
 
@@ -320,9 +320,9 @@ the `OME/` manifest. It does not list arbitrary sidecars or unvisited ancestors.
 ## Remote access
 
 ```python
-from omeify import OMEZarrReader
+from omeify import open_image
 
-with OMEZarrReader("https://example.org/datasets/tonsil-v1/image.ome.zarr") as image:
+with open_image("https://example.org/datasets/tonsil-v1/image.ome.zarr") as image:
     patch = image.read_region(0, 256, 0, 256, channels=0)
 ```
 
@@ -368,8 +368,8 @@ supplied through `storage_options={"client_kwargs": {"endpoint_url": "http://loc
 For example:
 
 ```python
-from omeify import OMEZarrReader
-with OMEZarrReader("s3://my-bucket/slide.ome.zarr", storage_options={
+from omeify import open_image
+with open_image("s3://my-bucket/slide.ome.zarr", storage_options={
     "client_kwargs": {"endpoint_url": "http://localhost:9000"},
 }) as image:
     patch = image.read_region(0, 128, 0, 128)

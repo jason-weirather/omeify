@@ -13,7 +13,8 @@ import numpy as np
 import pytest
 import tifffile
 
-from omeify import OMETiffLabelReader, OMETiffReader, PixelSize, convert, open_dataset
+from omeify import PixelSize, convert, open_dataset
+from omeify.io import OMETiffLabelReader, OMETiffReader
 from omeify.io import PyramidWarning
 from omeify.io.source_reader import source_reader
 

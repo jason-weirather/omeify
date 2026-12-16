@@ -17,7 +17,8 @@ import pytest
 import tifffile
 from lxml import etree
 
-from omeify import OMETiffReader, OMETiffWriter, PixelSize, TiffInspector, convert, mutate
+from omeify import OMETiffWriter, PixelSize, TiffInspector, convert, mutate
+from omeify.io import OMETiffReader
 from omeify.io._writer import WriterEngine
 from omeify.io._writer.preparation import prepare_image
 from omeify.io._writer.precision import round_float32_mantissa

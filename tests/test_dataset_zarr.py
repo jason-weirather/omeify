@@ -9,7 +9,8 @@ import numpy as np
 import pytest
 import zarr
 
-from omeify import OMEZarrReader, PixelSize, PlaneRequest, PrefetchPolicy, open_dataset
+from omeify import PixelSize, PlaneRequest, PrefetchPolicy, open_dataset
+from omeify.io import OMEZarrReader
 from zarr_fixture import attributes, fixture
 
 

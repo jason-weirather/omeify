@@ -8,7 +8,8 @@ import numpy as np
 import pytest
 import tifffile
 
-from omeify import OMETiffReader, PixelSize, open_dataset
+from omeify import PixelSize, open_dataset
+from omeify.io import OMETiffReader
 from omeify.io import PyramidWarning
 
 

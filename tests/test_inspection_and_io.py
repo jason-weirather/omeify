@@ -10,15 +10,8 @@ import pytest
 import tifffile
 from click.testing import CliRunner
 
-from omeify import (
-    LabelImage,
-    MultichannelImage,
-    OMETiffLabelReader,
-    OMETiffReader,
-    OMETiffWriter,
-    PixelSize,
-    TiffInspector,
-)
+from omeify import LabelImage, MultichannelImage, OMETiffWriter, PixelSize, TiffInspector
+from omeify.io import OMETiffLabelReader, OMETiffReader
 from omeify.cli import main
 from omeify.io._writer.precision import round_float32_mantissa
 from omeify.io.tiff import TiffPlaneReader

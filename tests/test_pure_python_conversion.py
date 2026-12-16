@@ -7,15 +7,8 @@ import numpy as np
 import pytest
 import tifffile
 
-from omeify import (
-    AkoyaMIFQPTiffReader,
-    AperioSVSReader,
-    IndicaMIFTiffReader,
-    OMETiffReader,
-    PixelSize,
-    TiffInspector,
-    convert,
-)
+from omeify import PixelSize, TiffInspector, convert
+from omeify.io import AkoyaMIFQPTiffReader, AperioSVSReader, IndicaMIFTiffReader, OMETiffReader
 from omeify.io._writer.pyramid import mean_downsample_2x
 
 
