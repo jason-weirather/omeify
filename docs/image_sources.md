@@ -45,8 +45,9 @@ images, pass `series=i` to inspect just one. Use each item's original
 be readable. Other unsupported series are reported as `(series, reason)` in
 `unavailable`. Series names can identify associated images such as an SVS
 thumbnail. A slide label photographed by a scanner is a color image and has
-different semantics from a categorical label mask. NDPI associated images
-remain available in the raw inspector only.
+different semantics from a categorical label mask. The NDPI and
+[iSyntax](isyntax.md) inspectors list associated images separately from
+the images available for reading.
 
 ### Read a region
 
@@ -138,7 +139,7 @@ selection should keep the path, group if applicable, series, explicit Z/T
 indices and any interpretation options alongside that profile. Include all
 `backing_paths` in local file identity checks, especially for NDPIS.
 
-* Header signatures identify CZI and TIFF. Supported store roots use the
+* Header signatures identify CZI, Philips iSyntax and TIFF. Supported store roots use the
   OME-Zarr reader. Only OME-Zarr supports remote input. The NDPIS parser
   checks explicit membership. An individual NDPI remains a single source.
 * TIFF tags and recognized descriptions identify OME-TIFF and vendor
@@ -174,8 +175,8 @@ Omeify retains two deliberately distinct source interfaces. An **Image** backed
 by **ImageSource** represents a fixed 2D observation (YX, CYX or YXS). An
 **ImageDataset** backed by **DatasetSource** describes native Z/T observations and
 creates ordinary 2D Images through `dataset.plane()`. They share the same private
-source-session lifecycle and, for TIFF, CZI and Zarr, one underlying pixel decoder,
-not two storage implementations. File readers, array images, and procedural
+source-session lifecycle. Each TIFF, CZI, iSyntax or Zarr session shares its
+decoder across views. File readers, array images, and procedural
 images use the same regional Image API once a plane is selected. Omeify does
 not import Mocktome or contain simulator-specific dispatch.
 
@@ -254,7 +255,7 @@ image product. Views cannot silently remove that restriction.
 | Write heterogeneous named images | `OMEMultiSeriesWriter(path, ...).write(series)` |
 | Name an image in that collection | `OMEImageSeries(name, image, ...)` |
 | Manage temporary-file lifetime | `with TemporaryOMETiffWriter(...) as writer:` |
-| Inspect file structure | `reader.inspect()` or the format-specific `TiffInspector`, `NdpisInspector`, `CziInspector` or `ZarrInspector` |
+| Inspect file structure | `reader.inspect()` or the format-specific `TiffInspector`, `NdpisInspector`, `CziInspector`, `IsyntaxInspector` or `ZarrInspector` |
 
 Image metadata is available on the image itself. There is no public
 `image.metadata` record duplicating those properties. `ImageMetadata` is the
@@ -266,8 +267,9 @@ contract. The storage backend is not exposed through `image.source`.
 
 File readers default to **512 MiB per source session**, exposed as
 `omeify.DEFAULT_CACHE_BYTES`. TIFF uses this for decoded tiles/strips, CZI for
-decoded native subblocks and validity masks; OME-Zarr
-uses 384 MiB for decoded chunks and 128 MiB for encoded responses. This is a
+decoded native subblocks and validity masks, and iSyntax for decoded RGB blocks.
+The [iSyntax decoder](isyntax.md) also has its own working memory and native cache.
+OME-Zarr uses 384 MiB for decoded chunks and 128 MiB for encoded responses. This is a
 retention ceiling, allocated as blocks are read. It is not reserved at open and
 does not bound total process memory: output arrays, codec scratch, metadata,
 Python bookkeeping and in-flight work are additional.
@@ -276,7 +278,8 @@ The source owns one budget across channels, resolutions and borrowed Z/T plane
 views. Opening another independent reader creates another budget. For example,
 eight active readers can retain up to 4 GiB of cache payloads at the default.
 Set `cache_bytes` explicitly when worker count or the application's overall
-memory budget calls for a smaller allowance. `cache_bytes=0` disables retention.
+memory budget calls for a smaller allowance. `cache_bytes=0` disables Omeify's
+decoded cache and, for Zarr, encoded response retention.
 
 Both `open_image()` and `open_dataset()` accept a cache budget.
 

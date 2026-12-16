@@ -52,6 +52,7 @@ def get_version_info() -> dict[str, Any]:
         "python": platform.python_version(),
         "tifffile": _distribution_version("tifffile"),
         "czifile": _distribution_version("czifile"),
+        "pyisyntax": _distribution_version("pyisyntax"),
         "imagecodecs": _distribution_version("imagecodecs"),
         "numpy": _distribution_version("numpy"),
         "zarr": _distribution_version("zarr"),

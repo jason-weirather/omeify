@@ -21,8 +21,8 @@ Existing Image methods below remain two-dimensional.
 
 ## Installation
 
-Omeify 0.25 requires **Python 3.12 or newer** and **NumPy 2.1 or newer**.
-TIFF, CZI, and Zarr support, including HTTP(S) Zarr reads, are ordinary
+Omeify requires **Python 3.12 or newer** and **NumPy 2.1 or newer**.
+TIFF, CZI, iSyntax, and Zarr support, including HTTP(S) Zarr reads, are ordinary
 dependencies, not separate installation modes. Keep legacy Python 3.11 /
 NumPy 1.x environments on the **0.24.3** source revision and Python 3.10 on
 **0.21.0**. See
@@ -97,6 +97,7 @@ Planar output uses one grayscale top-level IFD per physical plane,
 | Akoya H&E QPTIFF | `qptiff_he` | `YXS` interleaved RGB | JPEG |
 | Hamamatsu brightfield | `ndpi` | `YXS` interleaved RGB | JPEG |
 | Aperio SVS | `svs` | `YXS` interleaved RGB | JPEG |
+| [Philips iSyntax](isyntax.md) | `isyntax` | `YXS` interleaved RGB | JPEG |
 | Leica SCN brightfield/H&E | `scn_he` | `YXS` interleaved RGB | JPEG |
 | Single-page RGB TIFF or BigTIFF | `tiff_rgb` | `YXS` interleaved RGB | JPEG |
 | Interleaved RGB OME-TIFF | `ome_tiff` | `YXS` interleaved RGB | JPEG |
@@ -113,6 +114,10 @@ and `AkoyaComponentTiffReader` are retired without a compatibility alias.
 
 For Hamamatsu, use [NDPI and NDPIS](ndpi.md) to read a single observation.
 Multi-focus images require an explicit `--z-index`.
+
+Philips iSyntax exposes the whole-slide image as series 0. Use
+`omeify inspect slide.isyntax --detail 2` to examine its storage and inventory
+any associated label and macro images. Only the slide is available for reads and export.
 
 CZI uses the same image/dataset interfaces with local scene-relative coordinates.
 It is an input format; outputs remain OME-TIFF or OME-Zarr. The [CZI guide](czi.md)
@@ -216,6 +221,7 @@ Both generated output formats require usable X and Y physical pixel sizes.
   centimeter unit, unless both X/Y pixel sizes are overridden.
 - Hamamatsu NDPI uses TIFF X/Y resolution. NDPIS requires matching member grids.
 - Aperio SVS uses `MPP` and warns before falling back to TIFF resolution tags.
+- Philips iSyntax uses the whole-slide X and Y scale factors and units in the XML header.
 - Leica SCN brightfield uses X/Y TIFF resolution tags, cross-checked against the SCN
   `<view>` physical extent when present. A calibrated `<view>` supplies a fallback
   when standard TIFF calibration is absent; disagreements larger than 1% fail.
@@ -439,7 +445,7 @@ omeify concat    Combine explicitly selected OME-TIFF Images into one OME-TIFF
 omeify mutate    Create an explicitly pixel-mutated OME-TIFF or OME-Zarr
 omeify crop      Export rectangles into an ordered OME image collection
 omeify extract-rgb  Recover uint8 interleaved RGB from three scalar color channels
-omeify inspect   Inspect TIFF, NDPIS, CZI or OME-Zarr structure and metadata
+omeify inspect   Inspect TIFF, NDPIS, CZI, iSyntax or OME-Zarr structure and metadata
 omeify version   Show package and dependency versions
 ```
 
@@ -1215,7 +1221,7 @@ Start with `omeify.open_image(path)` in a context manager. Use
 For explicit format constructors import from `omeify.io` as of 0.28.
 The available classes include `PlainTiffReader`,
 `AkoyaMIFQPTiffReader`, `AkoyaFusionQPTiffReader`, `AkoyaHEQPTiffReader`,
-`AperioSVSReader`, `NDPIReader`, `NDPISReader`, `CZIReader`,
+`AperioSVSReader`, `NDPIReader`, `NDPISReader`, `CZIReader`, `IsyntaxReader`,
 `LeicaSCNHEReader`, `IndicaMIFTiffReader`, `TiffRGBReader`,
 `OMETiffReader`, `OMETiffLabelReader`,
 `OMEZarrReader`, and `OMEZarrLabelReader`.

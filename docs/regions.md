@@ -36,8 +36,8 @@ may be color-managed to sRGB. Irregular, actually masked RGB TIFF output default
 Deflate** to avoid JPEG edge bleeding; exact integer-edged rectangles retain
 the regular JPEG default. An explicit `--compression JPEG` remains lossy.
 
-`--type` defaults to `ome_tiff`; supported vendor profiles are the same as
-`convert`. `--series` defaults to zero. All channels of the selected series are
+`--type` defaults to `auto`. Supported vendor profiles match `convert`, including
+[Philips iSyntax](isyntax.md). `--series` defaults to zero. All channels of the selected series are
 exported unless a channel selection is supplied. For TIFF destinations, scalar/label output retains lossless LZW /
 1024-pixel tiles; ordinary unmasked RGB output retains JPEG quality 90 /
 4:2:2 / 512-pixel tiles. Masked RGB defaults to Deflate / 512-pixel tiles;

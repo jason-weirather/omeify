@@ -36,6 +36,7 @@ from omeify.io.output import OUTPUT_FORMATS
 from omeify.io.ome_zarr.store import is_remote, preflight_directory
 from omeify.zarr_inspection import ZarrInspector
 from omeify.czi_inspection import CziInspector
+from omeify.isyntax_inspection import IsyntaxInspector
 
 _CONTEXT_SETTINGS = {"help_option_names": ["-h", "--help"]}
 _INDEX_KEY = re.compile(r"0|[1-9][0-9]*")
@@ -1137,7 +1138,7 @@ def extract_rgb_command(
     type=click.IntRange(min=0, max=3),
     default=1,
     show_default=True,
-    help="0=file/series, 1=levels+OME, 2=pages/frames, 3=tags/descriptions.",
+    help="0=file/series, 1=levels+OME, 2=pages/frames or storage, 3=tags and vendor metadata.",
 )
 @click.option(
     "--json",
@@ -1184,7 +1185,7 @@ def inspect_command(
     series: int,
     verbose: int,
 ) -> None:
-    """Inspect TIFF/NDPIS/CZI/OME-Zarr structure and metadata without decoding image pixels.
+    """Inspect TIFF, NDPIS, CZI, iSyntax or OME-Zarr structure and metadata without decoding pixels.
 
     Inspection output is raw diagnostic metadata, not deidentified output. It
     may contain paths, filenames, vendor fields, or other identifying values.
@@ -1232,14 +1233,18 @@ def inspect_command(
             raise click.UsageError(escape_terminal(str(exc))) from exc
     try:
         zarr_input = input_type == "ome_zarr" or is_remote(input_path) or Path(input_path).is_dir()
-        if input_type == "czi":
+        if input_type in {"czi", "isyntax"}:
+            if input_type == "czi":
+                label, inspector_class = "CZI", CziInspector
+            else:
+                label, inspector_class = "iSyntax", IsyntaxInspector
             if show_miti:
-                raise click.UsageError("--show-miti describes the OME-TIFF header, not CZI XML")
+                raise click.UsageError("--show-miti requires OME-TIFF inspection")
             if group or z is not None or t is not None or intrinsic_only or image_type is not None:
-                raise click.UsageError("CZI inspection lists native scenes; omit image selectors")
+                raise click.UsageError(f"{label} inspection does not accept image selectors.")
             if ctx.get_parameter_source("series") != click.core.ParameterSource.DEFAULT:
-                raise click.UsageError("CZI inspection lists all scenes; omit --series")
-            inspector = CziInspector(
+                raise click.UsageError(f"{label} inspection lists all images. Omit --series.")
+            inspector = inspector_class(
                 input_path, detail=detail,
                 max_text_length=None if max_text_length == 0 else max_text_length,
             )

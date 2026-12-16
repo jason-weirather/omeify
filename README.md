@@ -14,7 +14,7 @@ the complete stored hierarchy and describes the issue and reader action. Use
 
 Omeify is a command-line tool and Python library for **inspecting, converting,
 cropping, RGB reconstruction, concatenating, and deliberately modifying** microscopy images. It reads
-supported vendor TIFFs, CZI, OME-TIFF, and OME-Zarr, and writes calibrated, pyramidal
+supported vendor TIFFs, CZI, Philips iSyntax, OME-TIFF, and OME-Zarr, and writes calibrated, pyramidal
 **OME-TIFF** or **OME-Zarr** with consistent pixel interpretation, controlled
 metadata, and verified construction. OME-TIFF is the default output.
 
@@ -45,7 +45,7 @@ OME-TIFF without installing Omeify.
 ## Read an image from a notebook or application
 
 Use `open_image` to read a region of a single observation. The same call
-works on supported TIFF, BigTIFF, OME-TIFF, SVS, QPTIFF, CZI, NDPI, NDPIS and
+works on supported TIFF, BigTIFF, OME-TIFF, SVS, QPTIFF, CZI, iSyntax, NDPI, NDPIS and
 OME-Zarr inputs. Set a profile only when you need a specific interpretation.
 
 ```python
@@ -135,9 +135,11 @@ flowchart TD
     D --> E
     E --> F["TIFF and vendor profiles"]
     E --> G["CZI"]
+    E --> T["Philips iSyntax"]
     E --> H["OME-Zarr"]
     F --> I["Regional pixel access and caching"]
     G --> I
+    T --> I
     H --> I
     I --> J["ImageDataset"]
     I --> K["Image"]
@@ -157,12 +159,13 @@ flowchart TD
 
 Discovery stops at metadata. Images read requested regions on demand.
 For acquisition-specific details see [Hamamatsu slides and sets](docs/ndpi.md),
-[CZI scenes](docs/czi.md) and [Z/T navigation](docs/z_t_support.md).
+[Philips iSyntax slides](docs/isyntax.md), [CZI scenes](docs/czi.md) and
+[Z/T navigation](docs/z_t_support.md).
 
 ## Installation
 
 Omeify requires **Python 3.12 or newer** and **NumPy 2.1 or newer**. A normal
-installation includes TIFF, CZI, and OME-Zarr support, including reading Zarr
+installation includes TIFF, CZI, iSyntax, and OME-Zarr support, including reading Zarr
 over HTTP(S).
 From this repository checkout:
 
@@ -174,7 +177,7 @@ omeify version
 The package-index release may lag this checkout; use the revision matching the
 API documented here. **0.24.3** is the source compatibility checkpoint for
 Python 3.11 and NumPy 1.x; **0.21.0** remains the Python 3.10 checkpoint. Install
-0.28 in a fresh environment when an analysis stack still needs those older
+this checkout in a fresh environment when an analysis stack still needs those older
 numerical dependencies.
 
 For development, install `python -m pip install -e '.[dev]'` and run
@@ -187,7 +190,7 @@ Each command has a distinct job:
 
 | Command | Purpose |
 |---|---|
-| `omeify inspect` | Examine TIFF, NDPIS, CZI, or OME-Zarr structure, channels, calibration, and metadata without decoding image pixels. |
+| `omeify inspect` | Examine TIFF, NDPIS, CZI, iSyntax, or OME-Zarr structure, channels, calibration, and metadata without decoding image pixels. |
 | `omeify convert` | Reconstruct the selected image/series in OME-TIFF or OME-Zarr; preserve its Z/T extent and scalar intensity scale by default. |
 | `omeify crop` | Export pixel-coordinate rectangles or GeoJSON regions, optionally selecting/relabeling channels. |
 | `omeify extract-rgb` | Reconstruct a real RGB image from three named scalar channels, with explicit bit-depth/background policies. |
@@ -309,6 +312,7 @@ for studying an acquisition's actual physical sampling or irregular plane positi
 | Hamamatsu slide or individual signal | `ndpi` | RGB or one scalar channel |
 | Hamamatsu image set | `ndpis` | Ordered scalar channels |
 | Aperio SVS | `svs` | RGB |
+| [Philips iSyntax](docs/isyntax.md) | `isyntax` | One RGB whole-slide image with native resolutions |
 | Leica SCN brightfield/H&E | `scn_he` | RGB |
 | Single-page RGB TIFF or BigTIFF | `tiff_rgb` | RGB |
 | OME-TIFF | `ome_tiff` | Scalar, multiplex, or RGB |

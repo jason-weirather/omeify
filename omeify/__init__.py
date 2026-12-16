@@ -3,6 +3,7 @@ from .concatenation import ConcatSeries, concat
 from .conversion import convert
 from .cropping import crop
 from .czi_inspection import CziInspector
+from .isyntax_inspection import IsyntaxInspector
 from .dataset_mutation import analyze_dataset_dtype_mutation, apply_dataset_dtype_mutation
 from .discovery import ImageDescription, SourceDescription, describe_source
 from .inspection import TiffInspector
@@ -40,6 +41,7 @@ __all__ = [
     "INPUT_SELECTIONS",
     "open_image",
     "CziInspector",
+    "IsyntaxInspector",
     "NdpisInspector",
     "ZarrInspector",
     "OMEZarrWriter",

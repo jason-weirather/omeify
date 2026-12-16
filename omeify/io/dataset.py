@@ -603,11 +603,15 @@ def open_dataset(
     input_type = resolve_input_type(path, input_type=input_type, series=series)
     if channel_name_field is not None and input_type != "qptiff_fusion":
         raise ValueError("channel_name_field is only valid for qptiff_fusion input")
-    if input_type == "czi":
+    if input_type in {"czi", "isyntax"}:
+        label = "CZI" if input_type == "czi" else "iSyntax"
         if group or intrinsic_only or storage_options is not None or "://" in str(path):
-            raise ValueError("CZI dataset access requires a local, self-contained file")
+            raise ValueError(f"{label} dataset access requires a local, self-contained file")
         if image_type is not None:
-            raise ValueError("CZI pixel interpretation is declared by the source")
+            raise ValueError(f"{label} pixel interpretation is declared by the source")
+        if input_type == "isyntax":
+            from .isyntax import IsyntaxSource
+            return ImageDataset(IsyntaxSource(path, series=series, cache_bytes=cache_bytes))
         from .czi import CziSource
         return ImageDataset(CziSource(path, series=series, cache_bytes=cache_bytes,
                                       _allow_default_selection=True))

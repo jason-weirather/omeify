@@ -8,10 +8,10 @@ from types import MappingProxyType
 import numpy as np
 import tifffile
 
-from ..dataset_metadata import AxisInfo, DatasetLevel
+from ..dataset_metadata import AxisInfo, DatasetLevel, image_dataset_levels
 from ..dataset_source import DatasetSourceBase
 from ..image_metadata import ImageMetadata
-from .base import TiffSource, tiff_dataset_levels
+from .base import TiffSource
 from .ndpi import NDPISource
 
 
@@ -46,7 +46,7 @@ class TiffDatasetSource(DatasetSourceBase):
             self._metadata = self._source.dataset_metadata()
         else:
             self._metadata = self._source.metadata
-        self.dataset_levels = tiff_dataset_levels(self._metadata, z=z)
+        self.dataset_levels = image_dataset_levels(self._metadata, z=z)
 
     def _close(self) -> None:
         self._metadata = None

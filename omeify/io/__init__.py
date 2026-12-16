@@ -26,6 +26,7 @@ from .vendor_tiff_readers import (
 __all__ = [
     "DEFAULT_CACHE_BYTES",
     "CZIReader",
+    "IsyntaxReader",
     "OMEZarrReader",
     "OMEZarrLabelReader",
     "OMEZarrWriter",
@@ -63,6 +64,9 @@ __all__ = [
 
 
 def __getattr__(name: str) -> Any:
+    if name == "IsyntaxReader":
+        from .isyntax import IsyntaxReader
+        return IsyntaxReader
     if name == "CZIReader":
         from .czi import CZIReader
         return CZIReader

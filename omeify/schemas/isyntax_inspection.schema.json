@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jason-weirather/omeify/schemas/isyntax_inspection.schema.json",
+  "title": "omeify Philips iSyntax inspection",
+  "description": "Metadata-only report. Series describes the RGB WSI raster when its level geometry is known. Scanned images inventory the native XML objects in document order, including associated images. No embedded payloads are returned.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "path", "format", "format_version", "size_bytes", "xml_bytes", "data_offset", "detail", "series", "scanned_images", "metadata", "diagnostics", "raster_pixels_examined"],
+  "properties": {
+    "schema": {"const": "omeify.isyntax_inspect/1"},
+    "path": {"type": "string"},
+    "format": {"const": "iSyntax"},
+    "format_version": {"type": ["string", "null"]},
+    "size_bytes": {"type": "integer", "minimum": 0},
+    "xml_bytes": {"type": "integer", "minimum": 0},
+    "data_offset": {"type": "integer", "minimum": 0},
+    "detail": {"type": "integer", "minimum": 0, "maximum": 3},
+    "series": {"type": "array", "maxItems": 1, "items": {"$ref": "#/$defs/series"}},
+    "scanned_images": {"type": "array", "items": {"$ref": "#/$defs/scannedImage"}},
+    "metadata": {"$ref": "#/$defs/attributes"},
+    "diagnostics": {"type": "array", "items": {"type": "string"}},
+    "raster_pixels_examined": {"const": false}
+  },
+  "$defs": {
+    "attributes": {"type": "object", "additionalProperties": {"type": "string"}},
+    "physicalSize": {
+      "oneOf": [{"type": "null"}, {"$ref": "tiff_inspection.schema.json#/$defs/physicalSize"}]
+    },
+    "shape": {
+      "type": "array", "minItems": 3, "maxItems": 3,
+      "prefixItems": [{"type": "integer", "minimum": 1}, {"type": "integer", "minimum": 1}, {"const": 3}]
+    },
+    "level": {
+      "type": "object", "additionalProperties": false,
+      "required": ["index", "axes", "shape", "dtype", "physical_size", "downsample_yx", "offset_yx"],
+      "properties": {
+        "index": {"type": "integer", "minimum": 0},
+        "axes": {"const": "YXS"},
+        "shape": {"$ref": "#/$defs/shape"},
+        "dtype": {"const": "uint8"},
+        "physical_size": {"$ref": "#/$defs/physicalSize"},
+        "downsample_yx": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": 1}},
+        "offset_yx": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}}
+      }
+    },
+    "series": {
+      "type": "object", "additionalProperties": false,
+      "required": ["index", "axes", "shape", "dtype", "channel_names", "physical_size", "level_count", "is_pyramidal", "levels"],
+      "properties": {
+        "index": {"const": 0},
+        "axes": {"const": "YXS"},
+        "shape": {"$ref": "#/$defs/shape"},
+        "dtype": {"const": "uint8"},
+        "channel_names": {"const": ["RGB"]},
+        "physical_size": {"$ref": "#/$defs/physicalSize"},
+        "level_count": {"type": "integer", "minimum": 1},
+        "is_pyramidal": {"type": "boolean"},
+        "levels": {"type": "array", "items": {"$ref": "#/$defs/level"}}
+      }
+    },
+    "scannedImage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["index", "kind", "icc_bytes", "data_chars"],
+      "properties": {
+        "index": {"type": "integer", "minimum": 0},
+        "kind": {"type": "string"},
+        "icc_bytes": {"type": "integer", "minimum": 0},
+        "data_chars": {"type": "integer", "minimum": 0},
+        "dimensions": {"type": "array", "items": {"$ref": "#/$defs/attributes"}},
+        "ranges": {
+          "description": "General header start, step, end triples in native dimension order.",
+          "type": "array",
+          "items": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "integer"}}
+        },
+        "compression_methods": {"type": "array", "items": {"type": "string"}},
+        "block_count": {"type": ["integer", "null"]},
+        "block_shape_yx": {"type": ["array", "null"], "minItems": 2, "maxItems": 2, "items": {"type": "integer"}},
+        "table_kind": {"enum": ["block", "cluster", null]},
+        "table_chars": {"type": "integer", "minimum": 0},
+        "attributes": {"$ref": "#/$defs/attributes"}
+      }
+    }
+  }
+}

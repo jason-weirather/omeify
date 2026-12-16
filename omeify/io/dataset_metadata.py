@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from numbers import Real
 
-from .image_metadata import ImageMetadata, integer
+from .image_metadata import ImageLevel, ImageMetadata, integer
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,3 +131,32 @@ def canonical_axis(info: AxisInfo) -> AxisInfo:
     return replace(info, unit=unit,
                    scale=None if info.scale is None else info.scale * factor,
                    origin=None if info.origin is None else info.origin * factor)
+
+
+def level_metadata(metadata: ImageMetadata, level: ImageLevel) -> ImageMetadata:
+    """Rebase an isolated native resolution as a one-level observation."""
+    base = replace(level, index=0, downsample_yx=(1., 1.), offset_yx=(0., 0.))
+    return replace(metadata, shape=base.shape, pixel_size=base.pixel_size, levels=(base,))
+
+
+def image_dataset_levels(
+    metadata: ImageMetadata, *, z: AxisInfo | None = None, t: AxisInfo | None = None,
+) -> tuple[DatasetLevel, ...]:
+    """Describe validated image resolutions with a common set of plane selectors."""
+    result = []
+    for level in metadata.levels:
+        size = None if level.pixel_size is None else level.pixel_size.converted_to("µm")
+        origin = level.origin_yx
+        axes = [t] if t is not None else []
+        if metadata.axes == "CYX":
+            axes.append(AxisInfo("C", metadata.logical_channel_count, "channel"))
+        if z is not None:
+            axes.append(z)
+        for j, name in enumerate("YX"):
+            axes.append(AxisInfo(name, level.spatial_shape[j], "space",
+                "µm" if size else None, (size.y, size.x)[j] if size else None,
+                origin[j] if origin else None))
+        if metadata.axes == "YXS":
+            axes.append(AxisInfo("S", 3, "channel"))
+        result.append(DatasetLevel(level.index, tuple(axes), level_metadata(metadata, level)))
+    return tuple(result)

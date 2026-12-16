@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "omeify"
-version = "0.29.0"
+version = "0.30.0"
 description = "Predictable, metadata-minimized OME-TIFF and OME-Zarr image I/O"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -25,6 +25,7 @@ keywords = [
   "NDPIS",
   "SCN",
   "CZI",
+  "iSyntax",
   "multiplex imaging",
   "MITI",
 ]
@@ -48,6 +49,8 @@ dependencies = [
   "imagecodecs>=2026.11.11,<2027",
   # Core CZI input. Pin the tested adapter API while upstream is evolving.
   "czifile==2026.12.12",
+  # iSyntax level registration is specific to this decoder.
+  "pyisyntax==0.1.7",
   # Keep segmentation and image-analysis stacks (for example scikit-image) out of omeify.
   "lxml>=5,<7",
   "jsonschema>=4.20,<5",

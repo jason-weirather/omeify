@@ -25,7 +25,7 @@ MutationInputType = Literal[
     "qptiff_mif", "qptiff_fusion", "ome_tiff", "ome_zarr", "czi", "indica_mif", "tiff",
 ]
 PlanarInputType = Literal[MutationInputType, "ndpi", "ndpis"]
-InputType = Literal[PlanarInputType, "qptiff_he", "svs", "scn_he", "tiff_rgb"]
+InputType = Literal[PlanarInputType, "qptiff_he", "svs", "scn_he", "tiff_rgb", "isyntax"]
 
 # Requests can express detection policies. Reports contain only resolved profiles.
 InputSelection = Literal["auto", "qptiff", InputType]
@@ -121,6 +121,9 @@ def source_reader(
     if input_type == "czi":
         from .czi import CZIReader
         return CZIReader(input_path, series=series, z=z, t=t, cache_bytes=cache_bytes)
+    if input_type == "isyntax":
+        from .isyntax import IsyntaxReader
+        return IsyntaxReader(input_path, series=series, cache_bytes=cache_bytes)
     if input_type == "qptiff_fusion":
         return AkoyaFusionQPTiffReader(
             input_path,

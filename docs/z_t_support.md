@@ -48,6 +48,8 @@ scene IDs.
 As of 0.27, `open_dataset(path)` also works for plain and vendor TIFF
 profiles. NDPI and NDPIS expose focal planes. Other newly supported TIFF
 profiles have no Z/T selectors. These readers use on-demand decoding.
+[Philips iSyntax](isyntax.md) supports `dataset.plane()` and
+`dataset.plane(native_level=n)` for its single RGB slide. Omit Z and T.
 A concrete profile skips the automatic header probe.
 Entering the dataset discovers metadata without decoding
 pixels. `plane()` returns an unopened, immutable, borrowed Image. Closing that

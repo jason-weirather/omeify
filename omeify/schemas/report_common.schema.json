@@ -1771,7 +1771,8 @@
             "tiff_rgb",
             "tiff",
             "ome_zarr",
-            "czi"
+            "czi",
+            "isyntax"
           ]
         },
         "preserve_rois": {"type": "boolean"},
@@ -2514,7 +2515,8 @@
             "tiff_rgb",
             "tiff",
             "ome_zarr",
-            "czi"
+            "czi",
+            "isyntax"
           ]
         },
         "preserve_rois": {"type": "boolean"},

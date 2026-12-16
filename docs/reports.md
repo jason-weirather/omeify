@@ -83,6 +83,20 @@ type; output records continue to describe the selected OME-TIFF or OME-Zarr writ
 Scene selection uses a zero-based series ordinal of sorted native CZI scene IDs.
 See the [CZI guide](czi.md) for supported source and geometry limits.
 
+## Philips iSyntax
+
+`omeify inspect slide.isyntax --json` emits `omeify.isyntax_inspect/1`.
+The `series` array describes the RGB whole-slide image when its geometry
+can be established. The separate `scanned_images` array follows XML document
+order and includes associated images. Its indices are for inspection only.
+For an application choosing a series, use `--images --json` to get
+`omeify.source/1` and the reader's series index.
+
+The report includes the interface version, XML size, data offset and diagnostics.
+It records `raster_pixels_examined=false`. Inspection can succeed even if
+the wavelet data are damaged. See the [iSyntax guide](isyntax.md#inspect-a-slide)
+for detail levels, payload exclusions and Python examples.
+
 ## CLI presentation
 
 These rules apply equally to `convert`, `concat`, `mutate`, `crop`, and `extract-rgb`:
@@ -175,6 +189,7 @@ References resolve against packaged resources, never by fetching their `$id` URL
 | `tiff_inspection.schema.json` | TIFF inspection: `schema_version="4.2"` |
 | `ndpis_inspection.schema.json` | Hamamatsu image set and member inspection: `omeify.ndpis_inspect/1` |
 | `czi_inspection.schema.json` | Metadata-only native CZI scene inspection: `omeify.czi_inspect/2` |
+| `isyntax_inspection.schema.json` | Philips iSyntax slide, scanned images and storage (`omeify.isyntax_inspect/1`) |
 | `zarr_inspection.schema.json` | Zarr inspection, including discovery metadata snapshots: `omeify.zarr_inspect/2` |
 | `zarr_write_report.schema.json` | Zarr single-image/temporary writer: `omeify.zarr_write/1` |
 | `zarr_collection_report.schema.json` | Zarr collection writer report: `omeify.zarr_collection/1` |

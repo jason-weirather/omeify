@@ -35,7 +35,7 @@ def test_minimum_python_and_stdlib_toml(project):
 
 def test_complete_image_io_dependencies_are_unconditional(project):
     requirements = [Requirement(value) for value in project["project"]["dependencies"]]
-    for name in ("numpy", "tifffile", "czifile", "imagecodecs", "zarr", "fsspec", "ome-schema"):
+    for name in ("numpy", "tifffile", "czifile", "pyisyntax", "imagecodecs", "zarr", "fsspec", "ome-schema"):
         selected = [r for r in requirements if r.name == name]
         assert len(selected) == 1, name
         assert selected[0].marker is None, name
@@ -66,7 +66,7 @@ def test_all_source_test_and_example_syntax_supports_python312():
             ast.parse(path.read_text(encoding="utf-8"), filename=str(path), feature_version=(3, 12))
 
 
-@pytest.mark.parametrize("module", ["czifile", "imagecodecs", "omeschema", "zarr", "fsspec", "aiohttp"])
+@pytest.mark.parametrize("module", ["czifile", "isyntax", "imagecodecs", "omeschema", "zarr", "fsspec", "aiohttp"])
 def test_required_image_io_dependencies_import_without_skip(module):
     importlib.import_module(module)
 

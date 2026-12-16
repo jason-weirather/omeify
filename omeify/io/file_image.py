@@ -11,6 +11,7 @@ from .base import Image
 
 if TYPE_CHECKING:
     from omeify.czi_inspection import CziInspector
+    from omeify.isyntax_inspection import IsyntaxInspector
     from omeify.ndpi_inspection import NdpisInspector
 
 
@@ -59,7 +60,7 @@ class FileImage(Image):
         self._ensure_open()
         return self._file_source.cache_info()
 
-    def inspect(self) -> TiffInspector | NdpisInspector | CziInspector:
+    def inspect(self) -> TiffInspector | NdpisInspector | CziInspector | IsyntaxInspector:
         """Return file diagnostics using the current handle; never read image pixels."""
         self._ensure_open()
         return self._file_source.inspect()

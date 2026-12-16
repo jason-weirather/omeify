@@ -41,6 +41,7 @@ def main() -> None:
     assert any(r.startswith("czifile") and ";" not in r for r in requirements)
     assert any(r.startswith("fsspec[http]") and ";" not in r for r in requirements)
     assert not {"zarr", "czi"}.intersection(distribution.get_all("Provides-Extra") or [])
+    assert any(r.startswith("pyisyntax") and ";" not in r for r in requirements)
     assert czifile.CziFile
     assert aiohttp.ClientSession  # HTTP transport is part of the plain installation.
     OMESchemaValidator()
@@ -62,6 +63,13 @@ def main() -> None:
     with TemporaryDirectory() as directory:
         root = Path(directory)
         # Load only the independent byte-fixture builder, never the source package.
+        native = runpy.run_path(str(Path(__file__).with_name("isyntax_native_fixture.py")))
+        slide = native["write_native_isyntax"](root / "slide.isyntax")
+        with omeify.open_image(slide) as image:
+            assert image.inspect().report["format"] == "iSyntax"
+            assert image.shape == (482, 982, 3)
+            np.testing.assert_array_equal(image.read_region(0, 1, 502, 504),
+                                          [[[0, 0, 0], [255, 255, 255]]])
         fixture = runpy.run_path(str(Path(__file__).with_name("czi_fixture.py")))
         czi_values = np.arange(2 * 17 * 19, dtype=np.uint16).reshape(2, 17, 19)
         czi_path = root / "signal.czi"

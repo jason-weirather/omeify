@@ -13,13 +13,15 @@ from lxml import etree
 from omeify.utils.ome_geometry import calibrated_levels, read_geometry
 
 from ..image_metadata import ImageLevel, ImageMetadata
-from ..dataset_metadata import AxisInfo, DatasetLevel, selected_index
+from ..dataset_metadata import (
+    AxisInfo, DatasetLevel, image_dataset_levels, level_metadata, selected_index,
+)
 from .ome_index import OMEPlaneIndex
 from ..pixel_size import PixelSize, consistent_tiff_resolution_pixel_size, pixel_size_from_xy_units
 from ..read_cache import DEFAULT_CACHE_BYTES
 from ..pyramid import PyramidIssue
 from .bioformats import is_bioformats_creator, recover_bioformats_levels
-from .base import TiffSource, level_metadata, tiff_dataset_levels
+from .base import TiffSource
 
 LOGGER = logging.getLogger(__name__)
 
@@ -304,7 +306,7 @@ class OMESource(TiffSource):
     @property
     def dataset_levels(self) -> tuple[DatasetLevel, ...]:
         self._ensure_open()
-        return tiff_dataset_levels(self.metadata, z=self._axis_info("Z"), t=self._axis_info("T"))
+        return image_dataset_levels(self.metadata, z=self._axis_info("Z"), t=self._axis_info("T"))
 
     def _pages_for(self, z, t, level):
         pages = []

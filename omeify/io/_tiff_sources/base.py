@@ -6,7 +6,6 @@ import threading
 import warnings
 from abc import abstractmethod
 from collections import OrderedDict
-from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -14,7 +13,6 @@ import tifffile
 
 from omeify.inspection import TiffInspector
 
-from ..dataset_metadata import AxisInfo, DatasetLevel
 from ..image_metadata import ImageLevel, ImageMetadata, integer
 from ..image_source import ImageSource
 from ..pixel_size import PixelSize, consistent_tiff_resolution_pixel_size
@@ -29,35 +27,6 @@ from ..read_cache import DEFAULT_CACHE_BYTES, ReadCache
 from ..tiff import TiffPlaneReader, validate_rgb_page
 
 LOGGER = logging.getLogger(__name__)
-
-
-def level_metadata(metadata: ImageMetadata, level: ImageLevel) -> ImageMetadata:
-    """Rebase an isolated native resolution as a one-level observation."""
-    base = replace(level, index=0, downsample_yx=(1., 1.), offset_yx=(0., 0.))
-    return replace(metadata, shape=base.shape, pixel_size=base.pixel_size, levels=(base,))
-
-
-def tiff_dataset_levels(
-    metadata: ImageMetadata, *, z: AxisInfo | None = None, t: AxisInfo | None = None,
-) -> tuple[DatasetLevel, ...]:
-    """Describe validated TIFF resolutions with a common set of plane selectors."""
-    result = []
-    for level in metadata.levels:
-        size = None if level.pixel_size is None else level.pixel_size.converted_to("µm")
-        origin = level.origin_yx
-        axes = [t] if t is not None else []
-        if metadata.axes == "CYX":
-            axes.append(AxisInfo("C", metadata.logical_channel_count, "channel"))
-        if z is not None:
-            axes.append(z)
-        for j, name in enumerate("YX"):
-            axes.append(AxisInfo(name, level.spatial_shape[j], "space",
-                "µm" if size else None, (size.y, size.x)[j] if size else None,
-                origin[j] if origin else None))
-        if metadata.axes == "YXS":
-            axes.append(AxisInfo("S", 3, "channel"))
-        result.append(DatasetLevel(level.index, tuple(axes), level_metadata(metadata, level)))
-    return tuple(result)
 
 
 class TiffSource(ImageSource):

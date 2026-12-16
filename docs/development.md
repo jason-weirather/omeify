@@ -1,7 +1,7 @@
 # Development and release checks
 
-Omeify 0.29 has one **Python 3.12+**, **NumPy 2.1+** image-I/O installation:
-TIFF, CZI, and Zarr, including HTTP(S) reads. A missing reader, codec, Zarr
+Omeify 0.30 includes TIFF, CZI, iSyntax and Zarr in one **Python 3.12+**,
+**NumPy 2.1+** installation with HTTP(S) Zarr reads. A missing reader, codec, Zarr
 dependency, or OME XSD is a broken development installation, not a reason to skip its regression tests. These commands run
 locally and do not depend on GitHub Actions or another CI service.
 
@@ -9,8 +9,7 @@ The published **0.21.0** release is the Python 3.10 compatibility checkpoint.
 The **0.24.3** source revision is the Python 3.11 / NumPy 1.x compatibility
 checkpoint. Keep those revisions and the application's existing numerical
 requirements in legacy environments. Modern CZI support requires Python 3.12
-and NumPy 2.1; this checkout has one unconditional TIFF/CZI/codec dependency
-branch and no CZI installation extra.
+and NumPy 2.1. The core image formats require no installation extras.
 
 ## Test maintenance policy
 
@@ -23,7 +22,7 @@ readbacks for critical numerical and format contracts, with real codecs and the 
 Avoid tests that merely prove retired CLI flags, removed import aliases, or obsolete
 serialized field names are still absent. Test the replacement's **current** behavior
 instead. Keep optional external-consumer checks explicit and distinguish their skips
-from required TIFF/CZI/Zarr tests. Test runtime behavior rather than the spelling of
+from required TIFF/CZI/iSyntax/Zarr tests. Test runtime behavior rather than the spelling of
 Python annotations or exact dependency pins when the compatibility range is the
 actual contract. Periodically consolidate duplicate cases without weakening coverage.
 
@@ -81,14 +80,14 @@ avoided decoding and memory cost before changing the default.
 
 ## Required test environments
 
-Run TIFF, CZI and Zarr tests in **Python 3.12**, not just a syntax parser
-configured for 3.12. Run the suite again on a newer supported Python with
+Run TIFF, CZI, iSyntax and Zarr tests in **Python 3.12**.
+Run the suite again on a newer supported Python with
 independent NGFF models installed. Record the actual dependency versions and
 skipped-test reasons.
 
 | Environment | Installation from this checkout | Purpose |
 |---|---|---|
-| Python 3.12, selected dependency floors | `python -m pip install -c constraints/python312-min.txt -e '.[dev]'` | Real baseline run, including NumPy 2.1.0, the pinned CZI reader, Zarr 3.1.3 and all three input backends |
+| Python 3.12, selected dependency floors | `python -m pip install -c constraints/python312-min.txt -e '.[dev]'` | Baseline run with NumPy 2.1.0, the pinned CZI and iSyntax readers and Zarr 3.1.3 |
 | Python 3.12, resolver-selected dependencies | `python -m pip install -e '.[dev]'` | Check the current compatible dependency combination |
 | Newer Python, 3.13 or 3.14 | `python -m pip install -e '.[dev,interop]'` | Full ordinary suite plus independent metadata-model readback |
 
@@ -120,7 +119,32 @@ model inside an installed package must fail rather than masquerade as absence.
 
 The Java Bio-Formats readback test remains opt-in through `OMEIFY_BIOFORMATS_JAR`.
 A skipped optional integration does not establish compatibility with that consumer.
-Required CZI, Zarr, HTTP, TIFF codec, and OME XSD checks are never optional integrations.
+Required CZI, iSyntax, Zarr, HTTP, TIFF codec, and OME XSD checks are never optional integrations.
+
+## Public iSyntax acquisition check
+
+The offline tests include a small synthetic slide with real wavelet blocks
+for the pinned `pyisyntax` decoder. Before changing the pin, test both
+block-table and cluster-table slides. Supply local files to the smoke check.
+
+```bash
+python examples/isyntax_smoke.py /path/to/testslide.isyntax /path/to/kitware.isyntax
+```
+
+These public acquisitions cover two storage layouts. The example uses
+short local names for the downloads.
+
+| Sample | Interface and table | SHA-256 |
+|---|---|---|
+| [testslide.isyntax](https://zenodo.org/records/5037046) | 5.0, block | `38e65f4ddd2001f18135a1835807cb5b2303d012a2a63d63cdfa08a9673c849d` |
+| [kitware.isyntax](https://data.kitware.com/api/v1/item/63e1bddf046e924d0df196f7/download) | 100.4, cluster | `8c0d9e6d642dd7c7d62d7cab3d269bdb58f183ba3db13b79dcc612982795adc5` |
+
+The check compares dimensions, levels, sampled RGB regions and the WSI ICC
+profile with direct decoder access and exercises a losslessly encoded
+OME-TIFF crop. It uses the same underlying decoder for both reads. The
+comparison tests the adapter and cannot independently verify wavelet
+reconstruction. Check the level alignment separately when decoder behavior
+changes. The script does not download images.
 
 ## Public CZI acquisition check
 
@@ -156,7 +180,7 @@ instrument mode, every reduced-level pixel, or whole-slide memory consumption.
 Build from this checkout, install the resulting wheel **without format extras**
 into a disposable environment, then run the smoke test outside the checkout.
 This catches missing package resources and dependencies that editable installs
-can conceal. The script uses real TIFF/CZI/Zarr readers, both output writers
+can conceal. The script uses real TIFF/CZI/iSyntax/Zarr readers, both output writers
 and the OME XSD.
 
 POSIX shell example, after `python -m build`:
@@ -165,14 +189,14 @@ POSIX shell example, after `python -m build`:
 CHECKOUT="$(pwd)"
 TEMP_ENV="$(mktemp -d)"
 python -m venv "$TEMP_ENV/venv"
-"$TEMP_ENV/venv/bin/python" -m pip install "$CHECKOUT/dist/omeify-0.29.0-py3-none-any.whl"
+"$TEMP_ENV/venv/bin/python" -m pip install "$CHECKOUT/dist/omeify-0.30.0-py3-none-any.whl"
 "$TEMP_ENV/venv/bin/python" -m pip check
 (cd "$TEMP_ENV" && "$TEMP_ENV/venv/bin/python" -I "$CHECKOUT/tests/installed_smoke.py")
 ```
 
 Remove that temporary environment after reviewing the results. The smoke test
 checks packaged schemas, plain-install dependency metadata, LZW/JPEG/labels,
-Zarr Zstd readback, CZI conversions into both output formats, and TIFF/Zarr
+Zarr Zstd readback, iSyntax reads, CZI conversions into both output formats, and TIFF/Zarr
 conversions with known coordinates. Its CZI byte fixture comes from the
 independent test fixture builder; package imports must come from the wheel. It
 does not replace the full regression suite, the loopback HTTP tests, or testing intended
@@ -196,9 +220,9 @@ These fixtures prove tested boundaries, not vendor-file certification, privacy
 classification, cloud deployment compatibility, or a whole-store audit.
 
 
-## PyPI publication checkpoint for 0.29.0
+## PyPI publication checkpoint for 0.30.0
 
-`pyproject.toml` specifies **omeify 0.29.0**. Complete the Python 3.12 and newer
+`pyproject.toml` specifies **omeify 0.30.0**. Complete the Python 3.12 and newer
 interoperability test lanes and the installed-wheel smoke check before release.
 Publishing is an explicit maintainer action requiring a configured PyPI account
 or trusted-publishing identity; the source checkout does not publish by itself.
@@ -206,14 +230,14 @@ or trusted-publishing identity; the source checkout does not publish by itself.
 ```bash
 python -m pip install 'build>=1.2' 'twine>=6'
 python -m build
-python -m twine check dist/omeify-0.29.0*
+python -m twine check dist/omeify-0.30.0*
 # Authenticate via trusted publishing or an approved PyPI token mechanism.
-python -m twine upload dist/omeify-0.29.0*
+python -m twine upload dist/omeify-0.30.0*
 python -m pip index versions omeify
 ```
 
-Check that `omeify-0.29.0-py3-none-any.whl` installs outside this checkout and
-that `omeify version --json`, CZI reads/conversions, TIFF read/write and OME-Zarr
+Check that `omeify-0.30.0-py3-none-any.whl` installs outside this checkout and
+that `omeify version --json`, CZI and iSyntax reads/conversions, TIFF read/write and OME-Zarr
 HTTP/local read/write work from that installed distribution. Do not commit
 `.pypirc`, tokens, or AWS credentials. Native S3 uses the optional `omeify[s3]` extra, not an import side
 effect on ordinary TIFF/HTTP users. The repository must also be made public

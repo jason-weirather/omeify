@@ -8,6 +8,7 @@ import tifffile
 
 from .akoya_qptiff import parse_akoya_qpi_channel_metadata
 from .image_metadata import integer
+from .isyntax_header import has_isyntax_signature
 from .ndpis import read_ndpis
 from .tiff import open_tiff, validate_rgb_page
 
@@ -79,11 +80,13 @@ def container_type(path: str | Path) -> str:
     if not path.is_file():
         raise FileNotFoundError(f"Expected a regular image file: {path}")
     with path.open("rb") as handle:
-        header = handle.read(10)
+        header = handle.read(4096)
     if header.startswith((b"II", b"MM")):
         return "tiff"
-    if header == b"ZISRAWFILE":
+    if header.startswith(b"ZISRAWFILE"):
         return "czi"
+    if has_isyntax_signature(header):
+        return "isyntax"
     # A manifest can be headerless, BOM-encoded or preceded by comments.
     try:
         read_ndpis(path)
