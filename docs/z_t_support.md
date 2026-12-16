@@ -99,6 +99,12 @@ surface. These two index spaces can differ. The dataset API deliberately uses
 `native_level=` when indexing a stored resolution; `Image.read_region(level=...)`
 continues indexing the selected Image's own **plane-preserving** resolutions.
 
+For a different XY grid on the same optical section, first open
+`dataset.plane(z=..., t=...)`, then use [spatial views](spatial_views.md)
+on that Image. `image.at_level(n)` retains the observation's native coordinates.
+`dataset.plane(native_level=n, ...)` can select a different
+observation with its own Z axis and native raster.
+
 Contradictory TIFF reduced levels are excluded with a `PyramidWarning`, leaving
 one usable native level when its metadata validates, unless the documented
 Bio-Formats copied-resolution recovery succeeds. That recovery emits the same

@@ -123,7 +123,7 @@ class _RGBRecoverySource(ImageSource):
     ) -> None:
         if not parent.is_open:
             raise RuntimeError("The source image must be open during RGB extraction")
-        height, width = parent.levels[0].spatial_shape
+        height, width = parent.spatial_shape
         shape = (height, width, 3)
         super().__init__(ImageMetadata(
             axes="YXS", shape=shape, dtype=np.dtype("uint8"), image_type="rgb",
@@ -151,7 +151,7 @@ class _RGBRecoverySource(ImageSource):
         level: int, channels: tuple[int, ...],
     ) -> np.ndarray:
         self._parent._ensure_session(self._parent_session)
-        block = self._parent.read_region(y0, y1, x0, x1, level=0, channels=self._indices)
+        block = self._parent.read_region(y0, y1, x0, x1, channels=self._indices)
         return decode_rgb(block, encoding=self._encoding, background=self._background)
 
     def clear_cache(self) -> None:

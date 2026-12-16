@@ -1188,12 +1188,25 @@ The value object does not impose a micrometer-only policy: callers may construct
 and converts that quantity to canonical `µm`; readers return `None` only when no usable calibration
 is available.
 
-### Images and pixel sources (0.18)
+### Images and pixel sources
 
 [Images and sources](image_sources.md) is the canonical guide to the common
 Image API: arrays, file readers, regional providers, channels, calibration,
 metadata views, and lifetime. The [0.17 migration table](image_sources.md#8-migration-from-017)
 lists removed interfaces; there is no parallel compatibility API.
+
+### Spatial views (0.29)
+
+Keep [level selection, sampling and coordinate conversion](spatial_views.md)
+on the open Image. `open_image()` chooses the observation. `image.at_level(n)`
+selects a stored grid, `image.resample(pixel_size=target)` requests a new grid
+and `image.crop(y0, y1, x0, x1)` restricts its extent. Each returns an
+unopened, borrowed Image.
+
+`image.spatial_shape` describes the current height and width. `image.levels`
+retains the source pyramid. `image.transform` is an immutable
+`omeify.SpatialTransform` for points, pixel indices and bounds. See the
+[runnable example](../examples/spatial_views.py).
 
 ### Readers and lazy channels
 
@@ -1219,9 +1232,10 @@ backend-specific diagnostics, including Zarr's bounded discovery context, while
 
 ### Single-image writing and metadata
 
-Use `OMETiffWriter(path, ...).write(image, level=N)` with an open Image. The
-selected level becomes the output base; writing remains regional and rebuilds
-pyramids. Image metadata belongs to the Image, storage settings to the writer.
+Use `OMETiffWriter(path, ...).write(image)` with an open Image to write its
+working grid. Supply `level=N` to select source level N for the same region.
+Writing remains regional and rebuilds pyramids. Image metadata belongs to the
+Image, storage settings to the writer.
 See [array construction](image_sources.md#2-arrays-from-notebooks-and-other-libraries)
 and [metadata/writing policy](image_sources.md#6-metadata-changes-and-writing-policy)
 for complete examples. Automatic storage is defined under

@@ -135,7 +135,7 @@ class GeometryCropSource(BorrowedSource):
         px0, py0 = self._bounds[:2]
         ox0, oy0 = px0 + x0, py0 + y0
         ox1, oy1 = px0 + x1, py0 + y1
-        source_height, source_width = self._image.levels[0].spatial_shape
+        source_height, source_width = self._image.spatial_shape
         sx0, sy0 = max(0, ox0), max(0, oy0)
         sx1, sy1 = min(source_width, ox1), min(source_height, oy1)
         if sx0 < sx1 and sy0 < sy1:

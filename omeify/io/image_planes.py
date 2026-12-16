@@ -1,23 +1,39 @@
 """Private bridge from the one Image contract to physical TIFF planes."""
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 import numpy as np
 
 from .base import Image
+from .rgb_color import canonical_rgb
 from .spec import OMEImageSpec
+
+
+@contextmanager
+def output_image(image: Image, *, level: int | None) -> Iterator[Image]:
+    """Resolve the requested grid once, before wrapping it for color management.
+
+    Writers operate on this grid throughout encoding, verification and reporting.
+    Borrow the caller's active image without closing or changing it.
+    """
+    with ExitStack() as stack:
+        if level is not None:
+            image = stack.enter_context(image.at_level(level))
+        yield stack.enter_context(canonical_rgb(image))
 
 
 class ImagePlaneReader:
     """One logical channel bound to an image session, with no independent cache."""
 
-    def __init__(self, image: Image, channel: int, *, level: int = 0) -> None:
+    def __init__(self, image: Image, channel: int, *, level: int | None = None) -> None:
         image._ensure_open()
-        descriptor = image._metadata.level(level)
+        descriptor = image._descriptor(level)
         self._image = image
         self._channel = image[channel]
-        self._level = descriptor.index
+        self._level = level
         self.height, self.width = descriptor.spatial_shape
         self.dtype = image.dtype
         self.samples_per_pixel = image.samples_per_pixel
@@ -34,13 +50,14 @@ class ImagePlaneReader:
 class ImagePlaneSource:
     """The only image-to-writer adapter; no file/array/procedural dispatch."""
 
-    def __init__(self, image: Image, *, level: int = 0) -> None:
+    def __init__(self, image: Image, *, level: int | None = None) -> None:
         if not isinstance(image, Image):
             raise TypeError("Writing requires an Image; construct an image before writing")
         image._ensure_open()
         self._image = image
         self._metadata = image._metadata
-        self._level = self._metadata.level(level).index
+        self._descriptor = image._descriptor(level)
+        self._level = level
         self._generation = image._generation
 
     @property
@@ -51,28 +68,31 @@ class ImagePlaneSource:
     def writer_read_workers(self) -> int:
         return self._image._source.writer_read_workers
 
-    def clear_cache(self):
+    def ensure_session(self) -> None:
         self._image._ensure_session(self._generation)
+
+    def clear_cache(self):
+        self.ensure_session()
         self._image.clear_cache()
 
     def read_group(self, planes: range, bounds: tuple[int, int, int, int]):
         """Keep one spatial request intact through the public Image boundary."""
-        self._image._ensure_session(self._generation)
+        self.ensure_session()
         pixels = self._image.read_region(*bounds, level=self._level, channels=tuple(planes))
         return tuple(pixels) if self._metadata.axes == "CYX" else (pixels,)
 
     def plane_readers(self) -> list[ImagePlaneReader]:
-        self._image._ensure_session(self._generation)
+        self.ensure_session()
         return [ImagePlaneReader(self._image, i, level=self._level)
                 for i in range(self._metadata.logical_channel_count)]
 
     def output_spec(self) -> OMEImageSpec:
-        self._image._ensure_session(self._generation)
+        self.ensure_session()
         metadata = self._metadata
         if metadata.unrepresented_geometry:
             raise ValueError("Additional NGFF spatial relationships cannot be preserved by this image "
                              "writer; reopen with intrinsic_only=True for an explicit intrinsic export")
-        descriptor = metadata.level(self._level)
+        descriptor = self._descriptor
         if descriptor.pixel_size is None:
             raise ValueError(
                 "Writing requires calibrated pixels; use image.with_metadata(pixel_size=...)",

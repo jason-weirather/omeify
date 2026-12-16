@@ -69,6 +69,13 @@ def main() -> None:
         with CZIReader(czi_path) as image:
             np.testing.assert_array_equal(image.asarray(), czi_values)
             assert image.pixel_size == PixelSize(.5, .75, "µm")
+            with image.crop(1, 17, 3, 19) as roi, roi.resample(scale=0.5) as view:
+                assert isinstance(view.transform, omeify.SpatialTransform)
+                assert view.spatial_shape == (8, 8)
+                assert view.transform.offset_yx == (1, 3)
+                np.testing.assert_array_equal(view.asarray(level=0), czi_values[:, 1:, 3:])
+                expected = czi_values[:, 1:, 3:].reshape(2, 8, 2, 8, 2).mean((2, 4))
+                np.testing.assert_array_equal(view.asarray(), np.rint(expected))
         for output_format, suffix, reader in (
             ("ome_tiff", "tif", OMETiffReader),
             ("ome_zarr", "zarr", OMEZarrReader),

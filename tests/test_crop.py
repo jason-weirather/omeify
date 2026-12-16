@@ -79,7 +79,7 @@ def test_lazy_crop_preserves_values_metadata_and_parent_session(image_factory, k
         stale.open()
 
 
-def test_crop_is_read_lazy_and_drops_source_pyramids(monkeypatch):
+def test_crop_is_read_lazy_and_retains_source_pyramid(monkeypatch):
     array = np.zeros((19, 27), dtype=np.float32)
     size = PixelSize(.5, .5, "µm")
     levels = [ImageLevel(0, "YX", array.shape, size),
@@ -88,7 +88,7 @@ def test_crop_is_read_lazy_and_drops_source_pyramids(monkeypatch):
                                      level_arrays=[array[::2, ::2]], levels=levels) as image:
         monkeypatch.setattr(image, "read_region", lambda *a, **kw: pytest.fail("Must remain lazy"))
         with image.crop(0, 10, 1, 11) as view:
-            assert view.shape == (10, 10) and len(view.levels) == 1
+            assert view.shape == (10, 10) and view.levels == image.levels
         for args in [(0, 0, 0, 1), (0, 20, 0, 1), (False, 1, 0, 1), (.5, 1, 0, 1)]:
             with pytest.raises((ValueError, TypeError)):
                 image.crop(*args)

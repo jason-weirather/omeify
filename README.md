@@ -39,7 +39,8 @@ OME-TIFF without installing Omeify.
 [OME-TIFF contract](#the-ome-tiff-home-base) ·
 [OME-Zarr contract](#the-ome-zarr-home-base) ·
 [Metadata and MITI](#metadata-minimization-and-miti-alignment) ·
-[Python library](#python-library) · [Charter](CHARTER.md) · [Reference][reference]
+[Python library](#python-library) · [Spatial views](docs/spatial_views.md) ·
+[Charter](CHARTER.md) · [Reference][reference]
 
 ## Read an image from a notebook or application
 
@@ -81,9 +82,39 @@ with omeify.open_image("slide.svs") as image:
 
 For a pyramid sampled at 0.25, 0.5 and 1 µm per pixel, this selects 0.5.
 Both axes must be at least as fine as requested. The returned patch uses
-the stored spacing. Resample separately if you need exactly 0.75 µm per
-pixel. See [physical level selection](docs/image_sources.md#choose-a-physical-resolution)
-for coordinate conventions and missing calibration.
+the stored spacing. See [physical level selection](docs/image_sources.md#choose-a-physical-resolution)
+for the selection rules.
+
+### Read at an exact spacing and keep native coordinates
+
+A model that expects 128 µm tiles at 0.5 µm per pixel needs a 256 × 256
+working grid per tile. On a calibrated slide, establish the grid once and
+use local integer bounds for each tile.
+
+```python
+import omeify
+
+with (
+    omeify.open_image("slide.ndpi") as image,
+    image.resample(pixel_size=omeify.PixelSize(0.5, 0.5, "µm")) as view,
+):
+    print(view.spatial_shape, view.pixel_size, view.source_level)
+    tile = view.read_region(0, 256, 0, 256)
+    native_xy = view.transform.points((80, 40), source="local", target="native")
+```
+
+Use `image.at_level(2)` to work with a stored overview. Use `crop()` to
+restrict the field, and `resample()` for an arbitrary spacing, scale or shape.
+These operations return ordinary lazy images. Only requested pixels and
+the samples needed to compute them are read. For annotations already in
+original pixels, pass `coordinates="native"` to `read_region()` or `crop()`.
+
+**Migrating to 0.29** · Omit `level` to read or write the current view.
+Explicit `level=0` requests the native grid for the retained area.
+`image.levels` describes the source pyramid even after cropping. Iterate
+over `image.spatial_shape` for the working dimensions. See the
+[spatial views guide](docs/spatial_views.md) for physical coordinates,
+pixel centers, rounding and a [runnable example](examples/spatial_views.py).
 
 **Migrating to 0.28** · Use `omeify.open_image(path)` for ordinary reads,
 `omeify.open_dataset(path)` for navigation and `omeify.describe_source(path)`
@@ -111,9 +142,12 @@ flowchart TD
     I --> J["ImageDataset"]
     I --> K["Image"]
     J -->|"Select plane"| K
-    K --> L["Channels and lazy views"]
+    K --> L["Stored level, crop or resample"]
+    L --> Q["Working image"]
+    Q --> R["Spatial transform"]
+    Q --> S["Region and channel reads"]
     K --> M["Image writers"]
-    L --> M
+    Q --> M
     J --> M
     M --> N["OME-TIFF"]
     M --> O["OME-Zarr"]
@@ -630,8 +664,8 @@ np.testing.assert_array_equal(dapi_patch, pixels[0, :128, :128])
 Image metadata belongs to the **Image**; compression, tiles, and publication
 settings belong to the **writer**. Constructors such as `.from_array()` return
 unopened images, so use a context manager or explicit `open()` / `close()`.
-Regional patches own their returned pixels; lazy channel and crop views still
-need the original image open. `.asarray()` deliberately requests a whole image.
+Regional patches own their returned pixels. Keep parent images open for
+the lifetime of borrowed channels and spatial views. `.asarray()` deliberately requests a whole image.
 
 `RGBImage.from_array(...)` and `LabelImage.from_array(...)` represent explicit
 RGB and categorical images; three scalar channels are never guessed to be RGB.

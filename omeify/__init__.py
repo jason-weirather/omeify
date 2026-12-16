@@ -22,6 +22,7 @@ from .io import (
     OMEZarrWriter,
     PixelSize,
     RGBImage,
+    SpatialTransform,
     TemporaryOMETiffWriter,
     TemporaryOMEZarrWriter,
 )
@@ -57,6 +58,7 @@ __all__ = [
     "OMETiffWriter",
     "PixelSize",
     "RGBImage",
+    "SpatialTransform",
     "TemporaryOMETiffWriter",
     "TiffInspector",
     "__version__",

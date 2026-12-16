@@ -143,6 +143,42 @@ multi-Z physical-size checklist.
     Required backend tests need real dependencies; optional skips and mocked tests
     do not establish interoperability. Preserve 2D behavior with regression tests.
 
+## Spatial contract for applications
+
+A 2D Image represents an observation over a spatial extent on a working grid.
+An application should be able to locate a region on an overview, analyze it
+at a chosen spacing, and map the result to the original pixels without knowing
+the file format, pyramid reduction factors, or the history of intermediate views.
+
+- **Keep a stable native grid.** Native pixels belong to the base raster of
+  the selected 2D observation. Local pixels belong to the current view. A
+  crop, level selection, or resampling changes local geometry while preserving
+  the native coordinate system. Reopening an independent output establishes
+  a new observation. Do not infer registration between observations.
+- **Separate stored resolutions from working geometry.** Preserve the usable
+  source pyramid and its indices across views. An arbitrary working resolution
+  gets no invented level number. Shape, calibration, channels, and ordinary
+  reads and writes describe the working raster. An explicit level always
+  selects the same stored grid within the retained field. Fail when exact
+  selection would require guessing alignment or expanding a crop.
+- **Separate where from how finely.** Input coordinates describe the requested
+  bounds. The working grid or an explicit level determines the output sampling.
+  Expose an immutable transform with explicit source and target spaces. Use XY
+  for points, Y and X in array order for half-open regional bounds, and
+  distinguish continuous edges, pixel centers, and integer indices. Physical
+  distances from the native upper-left edge require calibration and remain
+  independent of any declared physical origin or measured stage location.
+- **Compose before sampling.** Spatial views borrow an open session and
+  plan geometry without decoding pixels. Resolve each read against suitable
+  source data, with one consistent grid across tile boundaries. Respect crop
+  limits, keep discrete labels discrete, and expose the decoder level. A
+  finer view can recover available source detail. Interpolating beyond that
+  detail cannot recover missing measurements. A stored reduction may reflect
+  a different filter or compression from a new reduction of native samples.
+
+The [spatial views guide](docs/spatial_views.md) specifies call signatures,
+rounding, interpolation, boundary handling and application migration.
+
 ## Changes and supporting contracts
 
 The charter may change with an explicit rationale and maintainer review.

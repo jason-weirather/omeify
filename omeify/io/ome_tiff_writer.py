@@ -21,8 +21,8 @@ from omeify.io._writer.configuration import (
 )
 from omeify.io._writer.single_verification import verify_single_output
 from omeify.io.base import Image
-from omeify.io.image_planes import ImagePlaneSource, protect_source_paths
-from omeify.io.rgb_color import canonical_rgb, color_management_report, check_canonical_icc
+from omeify.io.image_planes import ImagePlaneSource, output_image, protect_source_paths
+from omeify.io.rgb_color import check_canonical_icc, color_management_report
 from omeify.reports import complete_report
 from omeify.utils.generate_ome_xml import generate_ome_xml
 
@@ -85,22 +85,26 @@ class OMETiffWriter:
     def path(self) -> Path:
         return self._settings.output_path
 
-    def write(self, image: Image, *, level: int = 0, preserved_rois=None) -> dict[str, object]:
-        """Borrow an open Image and materialize its selected level, tile by tile.
+    def write(
+        self, image: Image, *, level: int | None = None, preserved_rois=None,
+    ) -> dict[str, object]:
+        """Write the working grid of an open Image, tile by tile.
+
+        Supply level=N to select a stored grid within the current footprint.
 
         Metadata belongs to the image. Storage settings belong to this writer.
         Pyramids are rebuilt from the selected level; source arrays are not mutated.
         """
-        with canonical_rgb(image) as normalized:
-            return self._write_normalized(normalized, level=level, preserved_rois=preserved_rois)
+        with output_image(image, level=level) as normalized:
+            return self._write_normalized(normalized, preserved_rois=preserved_rois)
 
     def write_dataset(self, dataset, *, preserved_rois=None) -> dict[str, object]:
         """Stream an explicitly selected Z/T dataset with per-plane XY pyramids."""
         from .dataset_writer import write_tiff_dataset
         return write_tiff_dataset(self, dataset, preserved_rois=preserved_rois)
 
-    def _write_normalized(self, image: Image, *, level: int, preserved_rois=None) -> dict[str, object]:
-        source = ImagePlaneSource(image, level=level)
+    def _write_normalized(self, image: Image, *, preserved_rois=None) -> dict[str, object]:
+        source = ImagePlaneSource(image)
         spec = source.output_spec()
         if spec.is_rgb:
             check_canonical_icc(spec.icc_profile)
@@ -271,7 +275,7 @@ class TemporaryOMETiffWriter:
             raise
         return self
 
-    def write(self, image: Image, *, level: int = 0) -> dict[str, object]:
+    def write(self, image: Image, *, level: int | None = None) -> dict[str, object]:
         if self._writer is None:
             raise RuntimeError("Enter TemporaryOMETiffWriter before writing")
         return self._writer.write(image, level=level)

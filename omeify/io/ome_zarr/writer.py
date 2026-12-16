@@ -23,9 +23,9 @@ from .._writer.precision import float32_significant_bits, round_float32_mantissa
 from .._writer.pyramid import auto_level_shapes, mean_downsample_2x
 from ..base import Image
 from ..image_metadata import ImageLevel, integer
-from ..image_planes import ImagePlaneSource
-from ..rgb_color import canonical_rgb, color_management_report
+from ..image_planes import ImagePlaneSource, output_image
 from ..ome_multi_series_writer import OMEImageSeries
+from ..rgb_color import color_management_report
 from .metadata import PROFILE, WRITE_VERSION, output_attributes, profile_errors
 from .reader import OMEZarrReader
 from .store import preflight_directory, publish_directory, store_size
@@ -33,9 +33,11 @@ from .store import preflight_directory, publish_directory, store_size
 LOGGER = logging.getLogger(__name__)
 
 
-def output_levels(image: Image, *, level: int, tile_size: int, pyramid_levels: int | None,
-                  method: str) -> tuple[ImageLevel, ...]:
-    base = image._metadata.level(level)
+def output_levels(
+    image: Image, *, level: int | None = None, tile_size: int,
+    pyramid_levels: int | None, method: str,
+) -> tuple[ImageLevel, ...]:
+    base = image._descriptor(level)
     if base.pixel_size is None:
         raise ValueError("OME-Zarr output requires calibrated pixels")
     size = base.pixel_size.converted_to("µm")
@@ -164,14 +166,14 @@ class OMEZarrWriter:
                        [zarr.codecs.GzipCodec(level=6)])
         return serializer, compressors
 
-    def _prepare(self, image, level, *, name=None):
+    def _prepare(self, image, *, name=None):
         # Shared image/dtype/semantic-loss contract. No TIFF staging or TIFF encoding.
-        spec = ImagePlaneSource(image, level=level).output_spec()
+        spec = ImagePlaneSource(image).output_spec()
         preflight_directory(self.path, protected=image.backing_paths)
         if self.float32_mantissa_bits is not None and spec.dtype != np.dtype("float32"):
             raise TypeError("Mantissa trimming requires float32 pixels")
         method = "nearest" if image.image_type == "label" else self.downsample
-        levels = output_levels(image, level=level, tile_size=self.tile_size,
+        levels = output_levels(image, tile_size=self.tile_size,
                                pyramid_levels=self.pyramid_levels, method=method)
         metadata = replace(image._metadata, shape=levels[0].shape, pixel_size=levels[0].pixel_size,
                            levels=levels)
@@ -182,15 +184,15 @@ class OMEZarrWriter:
             raise ValueError("OME-Zarr output metadata violates its profile: " + "; ".join(errors))
         return metadata, levels, method
 
-    def _write_image(self, image, stage, *, level=0, name=None):
+    def _write_image(self, image, stage, *, name=None):
         import zarr
 
-        metadata, levels, method = self._prepare(image, level, name=name)
+        metadata, levels, method = self._prepare(image, name=name)
         serializer, compressors = self._codecs(metadata.dtype)
         group = zarr.open_group(store=str(stage), mode="w", zarr_format=3)
         try:
             arrays = []
-            source_planes = ImagePlaneSource(image, level=level).plane_readers()
+            source_planes = ImagePlaneSource(image).plane_readers()
             expected_chunks = 0
             for i, descriptor in enumerate(levels):
                 shape = _stored_shape(descriptor)
@@ -247,7 +249,7 @@ class OMEZarrWriter:
             group.attrs.update(attributes)
         finally:
             group.store.close()
-        verification = self._verify(image, stage, level, metadata, levels, method, attributes,
+        verification = self._verify(image, stage, metadata, levels, method, attributes,
                                     serializer, compressors, expected_chunks)
         bits = self.float32_mantissa_bits
         report = {
@@ -280,7 +282,7 @@ class OMEZarrWriter:
     def compression_name(self):
         return {"zstd": "ZSTD", "gzip": "Gzip", "uncompressed": "Uncompressed"}[self.compression]
 
-    def _verify(self, source, stage, input_level, metadata, levels, method, attributes,
+    def _verify(self, source, stage, metadata, levels, method, attributes,
                 serializer, compressors, expected_chunks):
         import zarr
 
@@ -329,7 +331,7 @@ class OMEZarrWriter:
                         for y, x in _points(h, w):
                             got = readback[channel].read_region(y, y+1, x, x+1, level=i)
                             if i == 0:
-                                expected = source[channel].read_region(y, y+1, x, x+1, level=input_level)
+                                expected = source[channel].read_region(y, y+1, x, x+1)
                                 base_points += 1
                             else:
                                 ph, pw = levels[i - 1].spatial_shape
@@ -355,9 +357,10 @@ class OMEZarrWriter:
         finally:
             plain.store.close()
 
-    def write(self, image: Image, *, level: int = 0):
-        with canonical_rgb(image) as normalized:
-            return self._write_normalized(normalized, level=level)
+    def write(self, image: Image, *, level: int | None = None):
+        """Write the working grid or select a stored level within this footprint."""
+        with output_image(image, level=level) as normalized:
+            return self._write_normalized(normalized)
 
     def write_dataset(self, dataset, *, pyramid_axes="xy", pyramid_factors=None,
                       chunk_z=1, max_block_bytes=64*1024*1024):
@@ -371,12 +374,12 @@ class OMEZarrWriter:
         return write_zarr_dataset(self, dataset, pyramid_axes=pyramid_axes,
             pyramid_factors=pyramid_factors, chunk_z=chunk_z, max_block_bytes=max_block_bytes)
 
-    def _write_normalized(self, image: Image, *, level: int):
-        self._prepare(image, level)
+    def _write_normalized(self, image: Image):
+        self._prepare(image)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         stage = Path(tempfile.mkdtemp(prefix=".omeify-zarr-", dir=self.path.parent))
         try:
-            report = self._write_image(image, stage, level=level)
+            report = self._write_image(image, stage)
             preflight_directory(self.path, protected=image.backing_paths)
             publish_directory(stage, self.path)
             return report
@@ -395,11 +398,7 @@ class OMEZarrCollectionWriter(OMEZarrWriter):
             if (not 1 <= len(entries) <= 4096
                     or any(not isinstance(item, OMEImageSeries) for item in entries)):
                 raise TypeError("Collection writing requires OMEImageSeries entries")
-            normalized = tuple(OMEImageSeries(
-                item.name, stack.enter_context(canonical_rgb(item.image)),
-                level=item.level, compression=item.compression,
-                downsample=item.downsample, significant_bits=item.significant_bits,
-            ) for item in entries)
+            normalized = tuple(item._normalized(stack) for item in entries)
             return self._write_normalized_collection(normalized, provenance=provenance)
 
     def _write_normalized_collection(self, images: Sequence[OMEImageSeries], *, provenance=None):
@@ -429,7 +428,7 @@ class OMEZarrCollectionWriter(OMEZarrWriter):
                 float32_mantissa_bits=(self.float32_mantissa_bits
                                        if entry.image.dtype == np.dtype("float32") else None),
             )
-            child._prepare(entry.image, entry.level, name=entry.name)
+            child._prepare(entry.image, name=entry.name)
             children.append(child)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         stage = Path(tempfile.mkdtemp(prefix=".omeify-zarr-", dir=self.path.parent))
@@ -437,7 +436,7 @@ class OMEZarrCollectionWriter(OMEZarrWriter):
             root = zarr.open_group(str(stage), mode="w", zarr_format=3)
             try:
                 root.create_group("OME", attributes=manifest_attrs)
-                reports = [children[i]._write_image(e.image, stage / str(i), level=e.level, name=e.name)
+                reports = [children[i]._write_image(e.image, stage / str(i), name=e.name)
                            for i, e in enumerate(entries)]
                 root.attrs.update(attrs)
             finally:
@@ -484,7 +483,7 @@ class TemporaryOMEZarrWriter:
         self.path = Path(self._temporary.name) / "image.ome.zarr"
         return self
 
-    def write(self, image, *, level=0):
+    def write(self, image: Image, *, level: int | None = None):
         if self._temporary is None:
             raise RuntimeError("Use TemporaryOMEZarrWriter inside a context")
         return OMEZarrWriter(self.path, **self.settings).write(image, level=level)

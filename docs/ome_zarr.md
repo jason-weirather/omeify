@@ -137,10 +137,12 @@ stored order, not a group discovered by sorting arbitrary keys.
 
 ## Coordinate conventions
 
-Region bounds retain Omeify's **integer pixel-edge** convention. Physical origins
-are explicitly the position of the **center** of pixel `(0,0)`, in **µm**, not a
-scanner stage measurement. `image.origin_yx` is the base origin; every `ImageLevel`
-has its own `origin_yx`, `downsample_yx`, and `offset_yx`.
+Local region bounds use integer pixel edges. `image.origin_yx` gives the
+physical **center** of pixel `(0,0)` on the current grid in **µm**. Every
+`ImageLevel` has its own `origin_yx`, `downsample_yx` and `offset_yx`.
+[Spatial transforms](spatial_views.md#coordinate-conversions) measure
+`"physical"` XY positions from the native upper-left **edge** regardless of
+any intrinsic origin or scanner stage measurement.
 
 For each axis, a level-edge coordinate maps to a base-edge coordinate as:
 

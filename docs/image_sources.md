@@ -12,6 +12,7 @@ pixel reads happen inside the context. Calling `describe_source` first is option
 |---|---|---|
 | List images | `omeify.describe_source(path)` | Detached `SourceDescription` with logical images and backing files |
 | Read pixels | `omeify.open_image(path, series=0)` | One 2D observation with regional reads, channels, levels and calibration |
+| Change resolution or extent | [Spatial views](spatial_views.md) with `at_level()`, `resample()` and `crop()` | A borrowed Image with a transform back to native pixels |
 | Navigate planes | `omeify.open_dataset(path, series=0)` | Shared session with axes and a bounded read cache |
 | Normalize | `omeify.convert(path, destination)` | A verified OME product and a conversion report |
 
@@ -102,6 +103,12 @@ a different physical field at each level. Consult `downsample_yx` and
 unknown. Selection avoids upsampling but cannot guarantee lossless encoding,
 equivalent optical detail or an exact output sampling interval. Use level
 zero for workflows that require original acquisition samples.
+
+For a specific output spacing, use `with image.resample(pixel_size=target) as view:`.
+For the stored pixels of a chosen resolution, use `with image.at_level(level.index) as view:`.
+Both expose the [same spatial API](spatial_views.md). A region read on a view
+uses that view's working grid by default. An explicit `level=0` selects the
+native grid of this observation.
 
 ### Navigate without reopening
 
@@ -213,10 +220,10 @@ stores. `OMEZarrWriter` accepts the same open Image as `OMETiffWriter`.
 owns temporary paths. None require a TIFF intermediate or an implicit whole-image
 array. [Detailed Zarr examples and limits](ome_zarr.md).
 
-`image.origin_yx` / `image.levels[n].origin_yx` is the physical location of that
-level's pixel **center** `(0,0)`, always in µm, or None if unknown. Bounds remain
-half-open integer pixel **edges**. `levels[n].offset_yx` and `downsample_yx` map
-level edges to base edges. Crops shift known origins, channel assembly refuses
+`image.origin_yx` reports the working grid's first pixel **center** in µm or
+`None` if unknown. `image.levels[n].origin_yx` describes the full stored level.
+Pixel bounds use half-open **edges**. `levels[n].offset_yx` and `downsample_yx`
+map level edges to base edges. Crops shift known origins, channel assembly refuses
 conflicting origins, and metadata overrides preserve or explicitly replace them.
 Unknown origins are not acquisition stage positions. Additional NGFF spatial
 relationships block export unless the caller explicitly requests an intrinsic-only
@@ -237,10 +244,13 @@ image product. Views cannot silently remove that restriction.
 | Select/reorder/assemble lazy scalar channels | `MultichannelImage.from_channels(channels, ...)` |
 | Recover RGB from separate scalar RED/GREEN/BLUE channels | `extract_rgb(input_path, output_path, ...)` |
 | Override calibration/names without changing pixels | `image.with_metadata(...)` |
-| Borrow a cropped level-zero image | `with image.crop(y0, y1, x0, x1) as roi:` |
-| Read a rectangle | `image.read_region(y0, y1, x0, x1, level=0, channels=...)` |
-| Materialize deliberately | `image.asarray(level=0)` or `channel.asarray(level=0)` |
-| Write one image | `OMETiffWriter(path, ...).write(image, level=0)` |
+| Use a stored level | `with image.at_level(n) as view:` |
+| Sample at a specific resolution | `with image.resample(pixel_size=target) as view:` |
+| Borrow a rectangle on the current grid | `with image.crop(y0, y1, x0, x1) as roi:` |
+| Map annotations to native XY | `image.transform.points(xy, source="local", target="native")` |
+| Read a rectangle | `image.read_region(y0, y1, x0, x1, channels=...)` |
+| Materialize the working grid | `image.asarray()` or `channel.asarray()` |
+| Write one image | `OMETiffWriter(path, ...).write(image)` |
 | Write heterogeneous named images | `OMEMultiSeriesWriter(path, ...).write(series)` |
 | Name an image in that collection | `OMEImageSeries(name, image, ...)` |
 | Manage temporary-file lifetime | `with TemporaryOMETiffWriter(...) as writer:` |
@@ -322,7 +332,7 @@ with open_image("input.ome.tif") as image:
     print(image.pixel_size)
     print(image.levels)
 
-    height, width = image.levels[0].spatial_shape
+    height, width = image.spatial_shape
     patch = image.read_region(0, min(256, height), 0, min(256, width), channels=[0, 1])
     dapi = image.get_by_name("DAPI")
     dapi_patch = dapi.read_region(0, min(256, height), 0, min(256, width))
@@ -345,8 +355,9 @@ It verifies matching dtype, selected-level spatial shape, and calibration (with
 unit conversion). It does not prove that two samples are registered. Registration
 and biological correspondence remain the caller's responsibility.
 
-The result has one `CYX` level, even for one selected channel. Select `level=N`
-when constructing it to use that resolution as the new base. Keep every parent
+The result has one `CYX` level, even for one selected channel. By default,
+assembly uses each image's current grid. Select `level=N` when constructing it
+to use that source resolution as the new base. Keep every parent
 image open until use of the assembled image finishes. No full array is created.
 Lists and tuples are both ordinary channel selections; strings are not.
 
@@ -545,11 +556,13 @@ promise, automatic normalization, or a spatial registration model.
 
 ## 5. Coordinates, channels, and levels
 
-Bounds are half-open **integer pixel-edge coordinates in the selected level**.
-Negative, reversed, fractional, boolean, and out-of-bounds requests fail. Empty
-spatial requests return an empty correctly shaped array without calling the
-backend. Returned arrays own their data and use native byte order, without a
-numeric dtype cast. Signed zeros and NaN payloads are preserved by byte swapping.
+By default, bounds are half-open **integer pixel edges in the working grid**.
+For `level=N` they address the selected grid. Negative, reversed, fractional,
+boolean and out-of-bounds local requests fail. Empty spatial reads return an
+empty correctly shaped array without calling the backend. Returned arrays own
+their data and use native byte order. Direct reads preserve signed zeros and
+NaN payloads when byte swapping. See [spatial views](spatial_views.md) for
+native and physical bounds, rounding, interpolation and coordinate conversions.
 
 | Layout | Full regional result | Meaning of `channels=` |
 |---|---|---|
@@ -565,18 +578,21 @@ scalar `YX`; use the channel handle when comparing such round trips.
 read, use `rgb_patch[..., 0]`. `image[0]` is the logical RGB channel. This is now the
 same for OME-TIFF, vendor RGB, and array/procedural images.
 
-Use the single resolution surface:
+Inspect the working grid and a stored resolution separately.
 
 ```python
+print(image.spatial_shape, image.pixel_size, image.level_index)
 level = image.levels[1]
 print(level.shape, level.axes, level.spatial_shape)
 print(level.pixel_size, level.downsample_yx)
 ```
 
-`image.levels` lists **usable resolutions**, including native level zero. It is
-not an inventory of every directory stored in a TIFF. Usable pixel access does
-not require all physical calibration or coordinate mappings to be known: unknown
-sampling remains `None`. Code requiring a known transform must check those fields.
+`image.levels` lists **usable source resolutions**, including native level zero.
+Its indices and full raster shapes persist through spatial views. A crop may
+only cover part of a level, and a resampled view can have its own grid between
+levels. `image.spatial_shape` always describes the current working area in
+`(height, width)` order. Unknown sampling remains `None`. Local reads can
+succeed even when conversion to another coordinate system would fail.
 
 `ImageLevel` contains sampling information. A 5-by-7 raster reduced 2x has
 shape 3-by-4 and still has a 2x sampling step: a rounded shape ratio is **not**
@@ -764,7 +780,8 @@ with MultichannelImage.from_array(array, axes="CYX", pixel_size=size) as image:
 
 Writers borrow images and leave them open on success or failure. They may evict
 source decode caches between passes; eviction must not change pixels or close
-resources. Source pyramids are rebuilt from the selected input level, not copied.
+resources. Writers rebuild output pyramids from the working grid by default.
+An explicit `level=N` chooses a source level within the image's extent.
 TIFF streams its pyramid into the unpublished output file. Zarr builds its
 pyramid inside the staged output store. Allow disk space for that output
 while an existing destination is still present.
@@ -778,8 +795,9 @@ operations remain distinct; CLI destinations use `--output` / `-o`.
 ## 7. Lifetime and ownership
 
 An image owns its supplied backend by default. `owns_source=False` borrows an
-already-open source. File-origin constructors own the file source. Metadata and
-channel views own only their view backend and borrow parents.
+already-open source. File-origin constructors own the file source. Spatial,
+metadata and channel views borrow their parents. Enter each borrowed Image
+in its own context and keep all its parents open while using it.
 
 Closing is idempotent. Old lazy handles do not reconnect to a reopened image.
 Views must be recreated for the new session. Nested contexts on the same image

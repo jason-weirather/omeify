@@ -83,11 +83,13 @@ class _CanonicalRGBSource(BorrowedSource):
                 raise ValueError("Source RGB ICC color transform is unsupported") from None
         self.source_mode = source_mode
         self._image = image
-        super().__init__(replace(image._metadata, icc_profile=SRGB_ICC), (image,))
+        # This adapter owns only the working grid selected by the writer.
+        metadata = replace(image._metadata, levels=(image._descriptor(None),), icc_profile=SRGB_ICC)
+        super().__init__(metadata, (image,))
 
     def _read_region(self, y0: int, y1: int, x0: int, x1: int, *, level: int,
                      channels: tuple[int, ...]) -> np.ndarray:
-        data = self._image.read_region(y0, y1, x0, x1, level=level, channels=channels)
+        data = self._image.read_region(y0, y1, x0, x1, channels=channels)
         if self._transform is None or not data.size:
             return data
         # ImageSource reads run on the calling thread; tile encoders receive

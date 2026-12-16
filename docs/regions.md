@@ -318,16 +318,21 @@ renamed_report = crop(
 )
 ```
 
-`Image.crop` is the low-level **rectangle-only** borrowed view. The file-level
-`crop(..., geojson=...)` workflow adds shape-aware masking via its lazy raster source.
-`Image.crop` constructs an unopened borrowed view, requiring strict integer,
-in-bounds level-zero coordinates. It owns no parent resources and inherits
-image type, dtype, channels, calibration, and the source RGB ICC for the writer's
-sRGB conversion. It has one level;
-writers rebuild crop-local pyramids. Keep the parent open through all uses of the
-view. The parent remains open after the view closes; stale views cannot reconnect
-to a later parent session. A view alone does not store the source offset in OME
-metadata; the file-level `crop()` workflow records it in crop provenance.
+`Image.crop` borrows a **rectangle** from the working image. Its default bounds
+are nonempty, in-bounds integer pixel edges on that grid. Use
+`coordinates="native"` for the original image's pixels or
+`coordinates="physical"` for µm from its upper-left edge. See
+[spatial views](spatial_views.md) for rounding and level selection. The
+file-level `crop(..., geojson=...)` workflow also supports polygon masking.
+
+The cropped Image inherits type, dtype, channels, calibration and the source
+RGB ICC for the writer's sRGB conversion. It retains source level numbers
+and the mapping back to native pixels through `roi.transform`. Keep the parent
+open until the view closes. Stale views cannot reconnect to a later session.
+
+Writers rebuild pyramids from the cropped raster. Keep the transformation
+with any annotations you want to map back to the original. The file-level
+`crop()` workflow records source offsets explicitly in crop provenance.
 
 ## Focused tests
 

@@ -18,9 +18,9 @@ from omeify.io._writer.configuration import (
     DEFAULT_JPEG_SUBSAMPLING,
     OUTPUT_BYTEORDER,
 )
-from omeify.io.image_planes import protect_source_paths
 from omeify.io.base import Image
-from omeify.io.rgb_color import canonical_rgb, color_management_report, check_canonical_icc
+from omeify.io.image_planes import protect_source_paths
+from omeify.io.rgb_color import check_canonical_icc, color_management_report
 from omeify.provenance import canonical_provenance
 from omeify.reports import complete_report
 from omeify.utils.generate_ome_xml import (
@@ -97,11 +97,7 @@ class OMEMultiSeriesWriter:
 
         images = self._normalize_series(series)
         with ExitStack() as stack:
-            normalized = tuple(OMEImageSeries(
-                item.name, stack.enter_context(canonical_rgb(item.image)),
-                level=item.level, compression=item.compression,
-                downsample=item.downsample, significant_bits=item.significant_bits,
-            ) for item in images)
+            normalized = tuple(item._normalized(stack) for item in images)
             return self._write_normalized(normalized, provenance=provenance)
 
     def _write_normalized(

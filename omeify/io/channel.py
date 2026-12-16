@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from .image_metadata import integer
+from .spatial import CoordinateSpace, Rounding
 
 if TYPE_CHECKING:
     from .base import Image
@@ -80,15 +81,20 @@ class Channel:
         self._image._ensure_session(self._generation)
 
     def read_region(
-        self, y0: int, y1: int, x0: int, x1: int, *, level: int = 0,
+        self, y0: float, y1: float, x0: float, x1: float, *,
+        level: int | None = None, coordinates: CoordinateSpace = "local",
+        rounding: Rounding = "cover",
     ) -> np.ndarray:
         self._ensure()
-        values = self._image.read_region(y0, y1, x0, x1, level=level, channels=(self.index,))
+        values = self._image.read_region(
+            y0, y1, x0, x1, level=level, channels=(self.index,),
+            coordinates=coordinates, rounding=rounding,
+        )
         return values[0] if self._description.axes == "CYX" else values
 
-    def asarray(self, *, level: int = 0) -> np.ndarray:
+    def asarray(self, *, level: int | None = None) -> np.ndarray:
         self._ensure()
-        height, width = self._description.level(level).spatial_shape
+        height, width = self._image._descriptor(level).spatial_shape
         return self.read_region(0, height, 0, width, level=level)
 
     def clear_cache(self) -> None:

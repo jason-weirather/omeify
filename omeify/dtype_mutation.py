@@ -133,7 +133,7 @@ class DTypeMutationSource(BorrowedSource):
         if any(p.target_dtype != dtype for p in plans):
             raise ValueError("All dtype plans must produce the same dtype")
         # A mutation is evaluated at base resolution; its output pyramids are rebuilt.
-        metadata = replace(image._metadata, dtype=dtype, levels=(image.levels[0],))
+        metadata = replace(image._metadata, dtype=dtype, levels=(image._descriptor(None),))
         super().__init__(metadata, (image,))
         self._image = image
         self._plans = plans

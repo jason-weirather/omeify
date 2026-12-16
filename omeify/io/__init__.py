@@ -10,6 +10,7 @@ from .pixel_size import PixelSize
 from .plain_tiff import PlainTiffReader
 from .pyramid import PyramidWarning
 from .read_cache import DEFAULT_CACHE_BYTES
+from .spatial import SpatialTransform
 from .tiff_rgb_reader import TiffRGBReader
 from .vendor_tiff_readers import (
     AkoyaFusionQPTiffReader,
@@ -54,6 +55,7 @@ __all__ = [
     "PixelSize",
     "PyramidWarning",
     "RGBImage",
+    "SpatialTransform",
     "TemporaryOMETiffWriter",
     "PlainTiffReader",
     "TiffRGBReader",

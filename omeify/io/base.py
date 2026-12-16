@@ -4,14 +4,16 @@ from __future__ import annotations
 from collections.abc import Sequence
 from numbers import Integral
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 
 import numpy as np
 
+from ._spatial_views import SpatialSource, plan_for
 from .channel import Channel
-from .image_metadata import ImageLevel, ImageMetadata
+from .image_metadata import ImageLevel, ImageMetadata, integer
 from .image_source import ChannelSelection, ImageSource
 from .pixel_size import PixelSize
+from .spatial import CoordinateSpace, Rounding, SpatialTransform
 from .spec import ImageType
 
 
@@ -76,13 +78,62 @@ class Image:
 
     @property
     def levels(self) -> tuple[ImageLevel, ...]:
-        """Usable resolutions, including native level zero, not a raw storage inventory.
+        """The observation's usable source pyramid, with stable indices across views.
+
+        Use spatial_shape, pixel_size and origin_yx for the current working raster.
 
         Unknown sampling remains None. Known Bio-Formats copied calibration can
         be recovered with a PyramidWarning; other contradictory TIFF reduced
         levels are excluded with a warning. inspect() retains their diagnostics.
         """
-        return self._metadata.levels
+        self._ensure_open()
+        if isinstance(self._source, SpatialSource):
+            return self._source.plan.levels
+        return self._source.metadata.levels
+
+    @property
+    def spatial_shape(self) -> tuple[int, int]:
+        """Current working raster size in (height, width) order."""
+        return self._metadata.levels[0].spatial_shape
+
+    @property
+    def extent_yx(self) -> tuple[float, float]:
+        """Height and width in working pixels, counting a partial final cell by its fraction."""
+        self._ensure_open()
+        if isinstance(self._source, SpatialSource):
+            return self._source.plan.extent
+        return self.spatial_shape
+
+    @property
+    def level_index(self) -> int | None:
+        """Exact stored grid in use, or None for a resampled view."""
+        self._ensure_open()
+        if isinstance(self._source, SpatialSource):
+            plan = self._source.plan
+            return plan.source_level if plan.interpolation is None else None
+        return 0
+
+    @property
+    def source_level(self) -> int:
+        """Source resolution selected for decoding the current working raster."""
+        self._ensure_open()
+        if isinstance(self._source, SpatialSource):
+            return self._source.plan.source_level
+        return 0
+
+    @property
+    def transform(self) -> SpatialTransform:
+        """Immutable mapping between working pixels, native pixels and physical µm."""
+        self._ensure_open()
+        if isinstance(self._source, SpatialSource):
+            return self._source.transform
+        return SpatialTransform(self.spatial_shape, self.pixel_size)
+
+    def _descriptor(self, level: int | None) -> ImageLevel:
+        """Working geometry after an optional absolute level selection."""
+        if level is None:
+            return self._metadata.levels[0]
+        return plan_for(self).at_level(level).raster
 
     def best_level(self, pixel_size: PixelSize) -> ImageLevel:
         """Choose the coarsest calibrated XY level meeting both sampling limits.
@@ -120,7 +171,7 @@ class Image:
     @property
     def origin_yx(self) -> tuple[float, float] | None:
         """Pixel-center (0,0) position in micrometers, or an unspecified local origin."""
-        return self.levels[0].origin_yx
+        return self._metadata.levels[0].origin_yx
 
     @property
     def channel_names(self) -> tuple[str, ...]:
@@ -196,32 +247,85 @@ class Image:
             raise RuntimeError("View belongs to an earlier image session; acquire it again")
 
     def read_region(
-        self, y0: int, y1: int, x0: int, x1: int, *,
-        level: int = 0, channels: ChannelSelection = None,
+        self, y0: float, y1: float, x0: float, x1: float, *,
+        level: int | None = None, channels: ChannelSelection = None,
+        coordinates: CoordinateSpace = "local", rounding: Rounding = "cover",
     ) -> np.ndarray:
-        """Return owned pixels for half-open bounds in the selected level.
+        """Read an owned array for half-open Y, X bounds.
 
-        Channels always mean logical channels. RGB channel zero includes all
-        three samples. CYX reads retain their channel axis, including singleton C.
+        Omit level to read the working grid. Explicit levels are absolute source
+        indices, with local bounds in that selected grid. Native or physical
+        bounds change the input coordinates only. Default local bounds must be
+        integers. Logical CYX selection retains C, RGB always returns YXS.
         """
         self._ensure_open()
-        return self._source.read_region(y0, y1, x0, x1, level=level, channels=channels)
+        if level is not None and (
+            isinstance(self._source, SpatialSource) or coordinates != "local" or rounding != "cover"
+        ):
+            with self.at_level(level) as selected:
+                return selected.read_region(
+                    y0, y1, x0, x1, channels=channels, coordinates=coordinates, rounding=rounding,
+                )
+        if coordinates != "local" or rounding != "cover":
+            y0, y1, x0, x1 = self._local_bounds((y0, y1, x0, x1), coordinates, rounding)
+        return self._source.read_region(
+            y0, y1, x0, x1, level=0 if level is None else level, channels=channels,
+        )
 
-    def crop(self, y0: int, y1: int, x0: int, x1: int) -> Image:
-        """Borrow a level-zero rectangle as an unopened image, without copying pixels.
+    def _local_bounds(self, bounds, coordinates, rounding):
+        if coordinates == "local":
+            if rounding not in ("cover", "inside", "nearest", "exact"):
+                raise ValueError("Invalid bounds rounding")
+            return tuple(integer(v, "local bound") for v in bounds)
+        return self.transform._bounds(
+            bounds, source=coordinates, target="local", rounding=rounding, extent=self.extent_yx,
+        )
 
-        Bounds are strict half-open integers, matching read_region(). Keep this
-        parent open. The view has one level; writers rebuild its crop-local pyramid.
-        Its local origin is (0, 0); retain the source offset separately when needed.
+    def at_level(self, level: int) -> Image:
+        """Borrow the exact source grid at an absolute 2D level for the current field.
+
+        A cropped field must align with the requested grid. No pixels are read.
+        Keep this image open while using the returned view.
         """
-        from .image_views import CropSource
+        return _semantic_image(SpatialSource(self, plan_for(self).at_level(level)))
 
-        cls = {"multichannel": MultichannelImage, "rgb": RGBImage, "label": LabelImage}
-        return cls[self.image_type](CropSource(self, y0, y1, x0, x1))
+    def crop(
+        self, y0: float, y1: float, x0: float, x1: float, *,
+        coordinates: CoordinateSpace = "local", rounding: Rounding = "cover",
+    ) -> Image:
+        """Borrow an in-bounds rectangle of the current grid, retaining its native offset.
 
-    def asarray(self, *, level: int = 0) -> np.ndarray:
-        """Explicit whole-level materialization; ordinary metadata access is cheap."""
-        height, width = self._metadata.level(level).spatial_shape
+        Bounds follow read_region(). Local indices restart at zero. A later
+        resolution change remains confined to the cropped field.
+        """
+        bounds = self._local_bounds((y0, y1, x0, x1), coordinates, rounding)
+        return _semantic_image(SpatialSource(self, plan_for(self).crop(bounds)))
+
+    def resample(
+        self, *, pixel_size: PixelSize | None = None,
+        scale: float | tuple[float, float] | None = None,
+        spatial_shape: tuple[int, int] | None = None,
+        interpolation: Literal["auto", "area", "bilinear", "nearest"] = "auto",
+        allow_upscale: bool = True, source_level: int | None = None,
+    ) -> Image:
+        """Borrow a lazy grid specified by exactly one target.
+
+        Pixel size sets physical spacing. Scale multiplies working dimensions
+        (scalar or Y, X). Both retain partial final pixels. Spatial shape fits
+        the field exactly. Auto filters shrinking axes by area and enlarges
+        linearly, using nearest for categorical labels. The upscale guard
+        compares against the selected source data. Keep parent views open.
+        """
+        plan = plan_for(self).resample(
+            pixel_size=pixel_size, scale=scale, spatial_shape=spatial_shape,
+            interpolation=interpolation, allow_upscale=allow_upscale,
+            source_level=source_level, labels=self.image_type == "label",
+        )
+        return _semantic_image(SpatialSource(self, plan))
+
+    def asarray(self, *, level: int | None = None) -> np.ndarray:
+        """Materialize the working raster, or the specified absolute source resolution."""
+        height, width = self._descriptor(level).spatial_shape
         return self.read_region(0, height, 0, width, level=level)
 
     def clear_cache(self) -> None:
@@ -297,6 +401,11 @@ class Image:
         The parent must remain open until the returned image is finished.
         """
         from .image_views import MetadataSource
+        if isinstance(self._source, SpatialSource):
+            return _semantic_image(self._source.with_metadata(
+                self, channel_names=channel_names, pixel_size=pixel_size,
+                icc_profile=icc_profile, origin_yx=origin_yx,
+            ))
         return _semantic_image(MetadataSource(
             self, channel_names=channel_names, pixel_size=pixel_size, icc_profile=icc_profile,
             origin_yx=origin_yx,
@@ -328,7 +437,7 @@ class MultichannelImage(Image):
 
     @classmethod
     def from_channels(
-        cls, channels: Sequence[Channel], *, level: int = 0,
+        cls, channels: Sequence[Channel], *, level: int | None = None,
         channel_names: Sequence[str] | None = None, pixel_size: PixelSize | None = None,
     ) -> Self:
         """Assemble scalar lazy channels without reading their full arrays.
