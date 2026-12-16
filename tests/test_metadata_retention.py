@@ -59,8 +59,8 @@ def metadata_text(path: Path) -> str:
 
 
 def test_unknown_source_profile_is_rejected_before_io():
-    with pytest.raises(ValueError, match="Unsupported input_type"):
-        source_reader("not-opened.tif", input_type="unknown_profile")
+    with pytest.raises(ValueError, match="Unsupported input_format"):
+        source_reader("not-opened.tif", input_format="unknown_profile")
 
 
 @pytest.mark.parametrize("reader", [AkoyaMIFQPTiffReader, AkoyaFusionQPTiffReader])
@@ -108,11 +108,13 @@ def test_foreign_root_does_not_supply_qpi_names():
 
 
 @pytest.mark.parametrize("output_format", ["ome_tiff", "ome_zarr"])
-@pytest.mark.parametrize("input_type", ["qptiff_mif", "qptiff_fusion", "ome_tiff"])
-def test_vendor_and_ome_conversion_retention_boundary(tmp_path, input_type, output_format):
+@pytest.mark.parametrize(("input_format", "field"), [
+    ("qptiff", "Name"), ("qptiff", "Biomarker"), ("ome_tiff", None),
+])
+def test_vendor_and_ome_conversion_retention_boundary(tmp_path, input_format, field, output_format):
     source = tmp_path / f"{PRIVATE}.tif"
-    if input_type.startswith("qptiff"):
-        data = write_qpi(source, f'<Name>{RETAINED}</Name><Patient><Name>{PRIVATE}</Name></Patient>')
+    if input_format == "qptiff":
+        write_qpi(source, f'<{field}>{RETAINED}</{field}><Patient><Name>{PRIVATE}</Name></Patient>')
     else:
         data = np.arange(32 * 48, dtype=np.uint16).reshape(32, 48)
         tifffile.imwrite(source, data, ome=True, tile=(16, 16), software=PRIVATE,
@@ -122,7 +124,7 @@ def test_vendor_and_ome_conversion_retention_boundary(tmp_path, input_type, outp
                                    "Channel": {"Name": [RETAINED]}})
     target = tmp_path / ("out.ome.zarr" if output_format == "ome_zarr" else "out.ome.tif")
     options = {"compression": "Uncompressed"} if output_format == "ome_tiff" else {}
-    report = convert(source, target, input_type=input_type, output_format=output_format,
+    report = convert(source, target, input_format=input_format, output_format=output_format,
                      tile_size=16, pyramid_levels=0, **options)
     assert PRIVATE not in metadata_text(target)
     assert RETAINED in metadata_text(target)
@@ -155,7 +157,7 @@ def test_foreign_ngff_metadata_is_not_copied_across_workflows(
     if operation == "mutate":
         options.update(dtype="uint16", range_mode="preserve")
     report = {"convert": convert, "mutate": mutate}[operation](
-        source, target, input_type="ome_zarr", output_format=output_format,
+        source, target, input_format="ome_zarr", output_format=output_format,
         tile_size=16, pyramid_levels=0, **options,
     )
     text = metadata_text(target)
@@ -178,7 +180,7 @@ def test_crop_keeps_only_deliberate_roi_context(tmp_path):
                "geometry": {"type": "Polygon", "coordinates": [[[0, 0], [20, 0],
                             [20, 18], [0, 18], [0, 0]]]}}
     target = tmp_path / "rois"
-    crop(source, target, input_type="ome_zarr", output_format="ome_zarr",
+    crop(source, target, input_format="ome_zarr", output_format="ome_zarr",
          geojson=geojson, tile_size=16, pyramid_levels=0)
     text = metadata_text(target)
     assert PRIVATE not in text and name in text

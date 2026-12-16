@@ -20,7 +20,7 @@
   ],
   "properties": {
     "schema": {
-      "const": "omeify.mutate/2"
+      "const": "omeify.mutate/3"
     },
     "operation": {
       "enum": [

@@ -258,29 +258,29 @@ retained names, caller provenance, canonical color metadata and diagnostic repor
 ```bash
 # TIFF/vendor input -> the same canonical Zarr product.
 omeify convert slide.qptiff -o slide.ome.zarr \
-  --type qptiff_mif --output-format ome_zarr --no-overwrite -v
+  --require-image-type multichannel --output-format ome_zarr --no-overwrite -v
 
 # Zarr 0.4/0.5/0.6 -> fresh canonical 0.5 output, not a metadata copy.
 omeify convert foreign.ome.zarr -o normalized.ome.zarr \
-  --type ome_zarr --output-format ome_zarr --no-overwrite
+  --output-format ome_zarr --no-overwrite
 
 # Zarr -> TIFF through the existing encoder and real OME-XSD validator.
 omeify convert normalized.ome.zarr -o normalized.ome.tif \
-  --type ome_zarr --compression Deflate --no-overwrite
+  --compression Deflate --no-overwrite
 
 # Intentional float-to-integer mutation, preserving scale with unit rounding.
 omeify mutate floats.ome.zarr -o integers.ome.zarr \
-  --type ome_zarr --output-format ome_zarr --dtype uint16 --range-mode preserve
+  --output-format ome_zarr --dtype uint16 --range-mode preserve
 
 # Intentional float32 precision mutation.
 omeify mutate floats.ome.zarr -o compact.ome.zarr \
-  --type ome_zarr --output-format ome_zarr --float32-mantissa-bits 11
+  --output-format ome_zarr --float32-mantissa-bits 11
 
 # One ordered crop collection, or explicitly split stores.
 omeify crop normalized.ome.zarr -o regions.ome.zarr \
-  --type ome_zarr --output-format ome_zarr --geojson regions.geojson
+  --output-format ome_zarr --geojson regions.geojson
 omeify crop normalized.ome.zarr -o region.ome.zarr \
-  --type ome_zarr --output-format ome_zarr --geojson regions.geojson --shatter by_index
+  --output-format ome_zarr --geojson regions.geojson --shatter by_index
 
 # Metadata only, including unsupported metadata as diagnostics.
 omeify inspect normalized.ome.zarr
@@ -451,8 +451,10 @@ storage defaults or numeric mutation algorithms. The shared image descriptor gai
 and level offsets; existing callers need not supply them. There is no long/wide
 parallel image API or file-only wrapper forced onto remote stores.
 
-Convert report: `omeify.convert/2`; mutation: `omeify.mutate/2`; crop:
-`omeify.crop/6`. Direct TIFF writer report identifiers stay unchanged. New Zarr
+In 0.31 the 2D operation reports use `omeify.convert/3`, `omeify.mutate/3`
+and `omeify.crop/7`. The [report guide](reports.md#input-formats-and-image-types-in-031)
+lists input format and image type fields. Direct TIFF writer identifiers
+stay unchanged. Zarr
 records use `omeify.zarr_write/1`, `omeify.zarr_collection/1`, and
 `omeify.zarr_inspect/2`. Readers of the operation reports should accept the new
 explicit format variants. `miti_header` is null for Zarr. Zarr source `size_bytes`

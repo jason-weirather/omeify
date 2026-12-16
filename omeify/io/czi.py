@@ -276,6 +276,8 @@ class CziSource(ImageSource):
     mosaic_fill_value = 0
     mosaic_overlap_policy = "higher mosaic index, then file directory order"
 
+    _input_format = "czi"
+
     def __init__(
         self,
         path,
@@ -655,7 +657,7 @@ class CziSource(ImageSource):
 class CZIReader(PlaneReaderMixin, FileImage, MultichannelImage):
     """Read a CZI scene as an ordinary regional Image, with explicit Z/T choice."""
 
-    input_type_description = "ZEISS CZI"
+    input_format_description = "ZEISS CZI"
 
     def __init__(self, path, *, series=0, z=None, t=None, cache_bytes=DEFAULT_CACHE_BYTES):
         super().__init__(CziSource(path, series=series, z=z, t=t, cache_bytes=cache_bytes))

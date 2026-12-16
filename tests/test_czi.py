@@ -60,7 +60,7 @@ def test_canonical_dataset_axes_and_nonzero_acquisition_indices(tmp_path, axes):
     path = tmp_path / "stack.czi"
     write_czi(path, stored, axes=axes, start={"X": -21, "Y": 14, "Z": 5, "T": 7},
               channel_names=("DAPI", "CD3", "CD8"), compression="zstd")
-    with open_dataset(path, input_type="czi") as dataset:
+    with open_dataset(path, input_format="czi") as dataset:
         assert dataset.axes == "TCZYX"
         assert dataset.shape == expected.shape
         assert dataset.axis_info("Z").scale == pytest.approx(2)
@@ -105,7 +105,7 @@ def test_native_blocks_spanning_tcz_are_sliced_exactly(tmp_path):
                  channel_names=("Duplicate", "Duplicate", "CD8"), channel_start=3)
     # A single native subblock stores all TCZ coordinates. Integer selections
     # must choose pixels inside that block, rather than match only its start.
-    with open_dataset(path, input_type="czi", cache_bytes=0) as dataset:
+    with open_dataset(path, input_format="czi", cache_bytes=0) as dataset:
         assert dataset.channel_names == ("Duplicate", "Duplicate", "CD8")
         for t, z in ((0, 0), (1, 3), (1, 2)):
             with dataset.plane(t=t, z=z) as plane:
@@ -119,7 +119,7 @@ def test_absent_native_axes_remain_distinct_from_declared_singletons(tmp_path):
     values = np.arange(2*5*7, dtype=np.uint16).reshape(2, 5, 7)
     path = tmp_path / "absent-zt.czi"
     write_czi(path, values, axes="CYX", z_spacing_um=None, time_increment_s=None)
-    with open_dataset(path, input_type="czi") as dataset:
+    with open_dataset(path, input_format="czi") as dataset:
         assert dataset.axis_info("Z") is None and dataset.axis_info("T") is None
         assert dataset.axes == "TCZYX" and dataset.shape == (1, 2, 1, 5, 7)
         np.testing.assert_array_equal(dataset.read_block(0, 5, 0, 7), values[None, :, None])
@@ -132,7 +132,7 @@ def test_absent_native_axes_remain_distinct_from_declared_singletons(tmp_path):
                 CZIReader(path, **selected).open()
     singleton = tmp_path / "singleton-zt.czi"
     write_czi(singleton, values[None, :, None], z_spacing_um=None, time_increment_s=None)
-    with open_dataset(singleton, input_type="czi") as dataset:
+    with open_dataset(singleton, input_format="czi") as dataset:
         assert dataset.axis_info("Z").size == dataset.axis_info("T").size == 1
         with dataset.plane(t=0, z=0) as plane:
             np.testing.assert_array_equal(plane.asarray(), values)
@@ -284,7 +284,7 @@ def test_native_pyramid_reads_actual_coarse_pixels(tmp_path):
     base = np.arange(16*20, dtype=np.uint16).reshape(16, 20)
     coarse = base[::2, ::2] + 1000  # distinguish stored pixels from regenerated means
     write_blocks(path, [Block(base), Block(coarse, logical_yx=base.shape, pyramid_type=1)])
-    with open_dataset(path, input_type="czi") as dataset:
+    with open_dataset(path, input_format="czi") as dataset:
         assert len(dataset.levels) == 2
         with dataset.plane(native_level=1) as plane:
             assert plane.pixel_size == PixelSize(1, 1.5, "µm")
@@ -318,7 +318,7 @@ def test_unsupported_acquisitions_fail_without_silent_conversion(tmp_path, kind)
                             Block(tile, indices=(("C", 1), ("Z", 1)))],
                      channel_names=("One", "Two"))
     with (pytest.raises((ValueError, TypeError, NotImplementedError)),
-          open_dataset(path, input_type="czi")):
+          open_dataset(path, input_format="czi")):
         pass
 
 
@@ -329,7 +329,7 @@ def test_external_file_part_reference_is_rejected_before_partial_read(tmp_path):
                         Block(pixels, indices=(("C", 1),), file_part=1)],
                  channel_names=("Local", "External"))
     with (pytest.raises(NotImplementedError, match="Multi-file|external"),
-          open_dataset(path, input_type="czi")):
+          open_dataset(path, input_format="czi")):
         pass
 
 
@@ -344,7 +344,7 @@ def test_unknown_pixel_type_is_not_silently_read_as_uint8(tmp_path):
             handle.seek(position)
             handle.write(struct.pack("<i", 7))
     with (pytest.raises((ValueError, NotImplementedError), match="pixel|Pixel"),
-          open_dataset(path, input_type="czi")):
+          open_dataset(path, input_format="czi")):
         pass
 
 
@@ -360,7 +360,7 @@ def test_directory_cannot_alias_different_tiles_to_one_pixel_segment(tmp_path):
         handle.seek(offset)
         handle.write(struct.pack("<q", aliased_position))
     with (pytest.raises(ValueError, match="subblock|directory|offset"),
-          open_dataset(path, input_type="czi")):
+          open_dataset(path, input_format="czi")):
         pass
 
 
@@ -398,7 +398,7 @@ def test_convert_preserves_every_tcz_plane_and_minimizes_metadata(tmp_path, outp
     write_czi(path, expected, channel_names=("DAPI", "CD3", "CD8"), compression="zstd")
     suffix = "result.ome.tif" if output_format == "ome_tiff" else "result.ome.zarr"
     destination = tmp_path / suffix
-    report = convert(path, destination, input_type="czi", output_format=output_format,
+    report = convert(path, destination, input_format="czi", output_format=output_format,
                      tile_size=16, pyramid_levels=0,
                      compression="Deflate" if output_format == "ome_tiff" else "ZSTD")
     validate_report(report, "dataset_operation_report.schema.json")
@@ -412,7 +412,7 @@ def test_convert_preserves_every_tcz_plane_and_minimizes_metadata(tmp_path, outp
         group = zarr.open_group(str(destination), mode="r")
         np.testing.assert_array_equal(group["0"][:], expected)
         assert "CZI_PRIVATE_PATIENT_SENTINEL" not in json.dumps(group.attrs.asdict())
-    with open_dataset(destination, input_type=output_format) as dataset:
+    with open_dataset(destination, input_format=output_format) as dataset:
         assert dataset.shape == expected.shape
         assert dataset.channel_names == ("DAPI", "CD3", "CD8")
         assert dataset.axis_info("Z").scale == pytest.approx(2)
@@ -431,18 +431,18 @@ def test_unusable_xy_calibration_reads_and_explicit_override_exports(
     with CZIReader(path) as image:
         assert image.pixel_size is None
         np.testing.assert_array_equal(image.asarray().reshape(expected.shape), expected)
-    with open_dataset(path, input_type="czi") as dataset:
+    with open_dataset(path, input_format="czi") as dataset:
         assert dataset.levels[0].plane_metadata.pixel_size is None
     destination = tmp_path / ("result.ome.tif" if output_format == "ome_tiff"
                               else "result.ome.zarr")
-    options = dict(input_type="czi", output_format=output_format,
+    options = dict(input_format="czi", output_format=output_format,
                    tile_size=16, pyramid_levels=0)
     with pytest.raises(ValueError, match="pixel.size|calibration"):
         convert(path, destination, **options)
     assert not destination.exists()
     size = PixelSize(.4, .6, "µm")
     convert(path, destination, pixel_size=size, **options)
-    with open_dataset(destination, input_type=output_format) as dataset:
+    with open_dataset(destination, input_format=output_format) as dataset:
         with dataset.plane() as image:
             assert image.pixel_size == size
             np.testing.assert_array_equal(image.asarray().reshape(expected.shape), expected)
@@ -456,7 +456,7 @@ def test_zero_xy_cli_override_and_inspection(tmp_path):
     result = runner.invoke(main, ["inspect", str(path)])
     assert result.exit_code == 0, result.output
     assert "XY calibration: unavailable or incomplete" in result.output
-    result = runner.invoke(main, ["convert", str(path), "--type", "czi", "-o",
+    result = runner.invoke(main, ["convert", str(path), "--input-format", "czi", "-o",
                                   str(destination), "--pixel-size-x", ".4",
                                   "--pixel-size-y", ".6", "--tile-size", "16"])
     assert result.exit_code == 0, result.output
@@ -469,12 +469,12 @@ def test_missing_z_calibration_requires_an_explicit_export_decision(tmp_path, z_
     expected = np.arange(3*17*19, dtype=np.uint16).reshape(3, 17, 19)
     write_czi(path, expected, axes="ZYX", z_spacing_um=z_spacing_um, time_increment_s=None)
     destination = tmp_path / "ordinal.ome.tif"
-    with open_dataset(path, input_type="czi") as dataset:
+    with open_dataset(path, input_format="czi") as dataset:
         assert dataset.axis_info("Z").scale is None
     with pytest.raises(ValueError, match="ordinal|spacing"):
-        convert(path, destination, input_type="czi", tile_size=16, pyramid_levels=0)
+        convert(path, destination, input_format="czi", tile_size=16, pyramid_levels=0)
     assert not destination.exists()
-    report = convert(path, destination, input_type="czi", z_spacing_ordinal=True,
+    report = convert(path, destination, input_format="czi", z_spacing_ordinal=True,
                      tile_size=16, pyramid_levels=0, compression="Deflate")
     assert report["input"]["z_spacing_policy"] == "ordinal"
     with tifffile.TiffFile(destination) as tiff:
@@ -493,10 +493,10 @@ def test_ambiguous_timestamp_attachment_cannot_be_silently_dropped(tmp_path):
         destination = tmp_path / f"{operation.__name__}.ome.tif"
         kwargs = dict(dtype="uint8", range_mode="full") if operation is mutate else {}
         with pytest.raises((ValueError, NotImplementedError), match="tim|Time"):
-            operation(source, destination, input_type="czi", tile_size=16, pyramid_levels=0,
+            operation(source, destination, input_format="czi", tile_size=16, pyramid_levels=0,
                       **kwargs)
         assert not destination.exists()
-    with open_dataset(source, input_type="czi") as dataset:
+    with open_dataset(source, input_format="czi") as dataset:
         with dataset.plane(t=1, z=1) as plane:
             np.testing.assert_array_equal(plane.asarray().reshape(17, 19), values[1, 1])
         with (dataset.select(t=slice(1, 3)) as selected,
@@ -506,7 +506,7 @@ def test_ambiguous_timestamp_attachment_cannot_be_silently_dropped(tmp_path):
                 OMEZarrWriter(destination, tile_size=16, pyramid_levels=0).write_dataset(view)
             assert not destination.exists()
     destination = tmp_path / "one-timepoint.ome.tif"
-    convert(source, destination, input_type="czi", t=1, tile_size=16,
+    convert(source, destination, input_format="czi", t=1, tile_size=16,
             pyramid_levels=0, compression="Deflate")
     with tifffile.TiffFile(destination) as tiff:
         np.testing.assert_array_equal(tiff.asarray(), values[1])
@@ -517,7 +517,7 @@ def test_cli_conversion_requires_explicit_profile_and_preserves_z_range(tmp_path
     expected = stack_values()
     write_czi(path, expected)
     destination = tmp_path / "selected.ome.tif"
-    result = CliRunner().invoke(main, ["convert", str(path), "--type", "czi",
+    result = CliRunner().invoke(main, ["convert", str(path), "--input-format", "czi",
         "--z-range", "1", "3", "--t-index", "1", "--tile-size", "16",
         "--pyramid-levels", "0", "--compression", "Deflate", "-o", str(destination)])
     assert result.exit_code == 0, result.output
@@ -530,7 +530,7 @@ def test_czi_crop_preserves_selected_plane_and_channel_order(tmp_path):
     expected = stack_values()
     write_czi(source, expected, channel_names=("DAPI", "CD3", "CD8"))
     destination = tmp_path / "crop.ome.tif"
-    report = crop(source, destination, input_type="czi", z=2, t=1,
+    report = crop(source, destination, input_format="czi", z=2, t=1,
                   bounds=(3, 4, 12, 13), channels=[("CD8", "Eight"), (0, "DNA")],
                   tile_size=16, pyramid_levels=0, compression="Deflate")
     validate_report(report, "crop_report.schema.json")
@@ -544,7 +544,7 @@ def test_czi_planar_channels_reconstruct_true_rgb(tmp_path):
     expected = np.stack((x+30, y+80, x+y+140)).astype(np.uint8)
     write_czi(source, expected, axes="CYX", channel_names=("RED", "GREEN", "BLUE"))
     destination = tmp_path / "rgb.ome.tif"
-    report = extract_rgb(source, destination, input_type="czi", tile_size=16, pyramid_levels=0)
+    report = extract_rgb(source, destination, input_format="czi", tile_size=16, pyramid_levels=0)
     validate_report(report, "rgb_extraction_report.schema.json")
     with tifffile.TiffFile(destination) as tiff:
         np.testing.assert_array_equal(tiff.asarray(), np.moveaxis(expected, 0, -1))
@@ -555,7 +555,7 @@ def test_czi_float_mutation_uses_one_mapping_over_the_selected_stack(tmp_path):
     values = np.arange(2*3*17*19, dtype=np.float32).reshape(2, 3, 17, 19) / 9 - 20
     write_czi(source, values, axes="TZYX")
     destination = tmp_path / "mutated.ome.tif"
-    report = mutate(source, destination, input_type="czi", dtype="uint8", range_mode="full",
+    report = mutate(source, destination, input_format="czi", dtype="uint8", range_mode="full",
                     tile_size=16, pyramid_levels=0, compression="Deflate")
     validate_report(report, "dataset_operation_report.schema.json")
     mapping = report["mutation"]["channels"][0]["mapping"]

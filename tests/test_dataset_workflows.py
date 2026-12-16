@@ -121,7 +121,7 @@ def test_2d_workflows_do_not_ignore_stack_parameters(tmp_path, function):
     tifffile.imwrite(path, np.zeros((16, 16), dtype=np.float32), ome=True,
                      metadata={'axes': 'YX', 'PhysicalSizeX': .5, 'PhysicalSizeY': .5})
     with pytest.raises(ValueError, match='non-singleton or ranged'):
-        function(path, tmp_path / 'out.tif', input_type='ome_tiff', pyramid_axes='xyz')
+        function(path, tmp_path / 'out.tif', input_format='ome_tiff', pyramid_axes='xyz')
 
 
 def test_stack_scan_retains_bounded_samples_for_narrow_images():
@@ -136,7 +136,7 @@ def test_selected_images_retain_plane_identity(tmp_path):
     from test_dataset_reading import write_tiff
     from omeify import open_dataset
     p=tmp_path/'identity.ome.tif';write_tiff(p)
-    with open_dataset(p,input_type='ome_tiff') as ds, ds.plane(t=1,z=2) as plane:
+    with open_dataset(p,input_format='ome_tiff') as ds, ds.plane(t=1,z=2) as plane:
         with plane.crop(0,4,0,5) as crop, crop.with_metadata(channel_names=('a','b','c')) as named:
             assert named.plane_selection==plane.plane_selection
 

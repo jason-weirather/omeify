@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .._calibration import tiff_calibration
-from ._tiff_sources.rgb import TiffRGBSource, _resolution_unit_value
+from ._tiff_sources.rgb import TiffRGBSource, _resolution_tags
 from .base import RGBImage
 from .file_image import FileImage
 from .pixel_size import PixelSize
@@ -19,7 +18,7 @@ class TiffRGBReader(FileImage, RGBImage):
     leave pixel_size unknown unless the caller supplies an explicit override.
     """
 
-    input_type_description = "Generic RGB TIFF"
+    input_format_description = "Generic RGB TIFF"
 
     def __init__(
         self, path: str | Path, *, series: int = 0,
@@ -33,11 +32,4 @@ class TiffRGBReader(FileImage, RGBImage):
     def tiff_resolution_tags(self) -> dict[str, object]:
         """Detached raw numeric tag evidence; missing/unreadable values are None."""
         self._ensure_open()
-        page = self._file_source.native_levels[0].pages[0]
-        evidence = tiff_calibration(page)
-        # Retain declarations only, not inspection's default-inch interpretation.
-        return {
-            "XResolution": evidence["x"]["rational"],
-            "YResolution": evidence["y"]["rational"],
-            "ResolutionUnit": _resolution_unit_value(page),
-        }
+        return _resolution_tags(self._file_source.native_levels[0].pages[0])

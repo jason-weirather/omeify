@@ -103,7 +103,7 @@ def test_conversion_and_cli_share_public_defaults(tmp_path, monkeypatch) -> None
         return {"status": "captured"}
 
     monkeypatch.setattr("omeify.cli.convert", capture)
-    result = CliRunner().invoke(main, ["convert", str(source), "--type", "svs",
+    result = CliRunner().invoke(main, ["convert", str(source), "--input-format", "svs",
                                        "-o", str(tmp_path / "out.ome.tif")])
     assert result.exit_code == 0, result.output
     assert seen["compression"] is None and seen["tile_size"] is None
@@ -192,9 +192,9 @@ def test_all_public_routes_write_rgb_with_no_storage_options(tmp_path, route) ->
                 source = tmp_path / ("source.svs" if profile == "svs" else "source.ome.tif")
                 _write_source(source, pixels, profile)
                 if route.startswith("convert"):
-                    report = convert(source, output, input_type=profile)
+                    report = convert(source, output, input_format=profile)
                 else:
-                    result = CliRunner().invoke(main, ["convert", str(source), "--type", profile,
+                    result = CliRunner().invoke(main, ["convert", str(source), "--input-format", profile,
                                                        "-o", str(output), "--output-json", "-"])
                     assert result.exit_code == 0, result.output
                     report = json.loads(result.output)

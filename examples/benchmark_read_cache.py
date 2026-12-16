@@ -159,7 +159,7 @@ def trial(directory, case, budget):
     kind = "ome_zarr" if case.startswith("zarr") else "ome_tiff"
     digest = hashlib.blake2b(digest_size=16)
     elapsed, timings = 0., []
-    with omeify.open_dataset(path, input_type=kind, cache_bytes=budget*MIB) as dataset:
+    with omeify.open_dataset(path, input_format=kind, cache_bytes=budget*MIB) as dataset:
         before = dataset.cache_info()
         with dataset.plane() as image:
             for y0, y1, x0, x1, channels in trace:

@@ -53,12 +53,12 @@ def test_unsupported_native_colors_fail_before_decode_and_output(
                         lambda *a, **k: pytest.fail("Input preflight must be metadata-only"))
     with (
         pytest.raises(ValueError, match="Unsupported RGB photometric/codec") as error,
-        source_reader(source, input_type=profile, series=0, channel_name_field=None),
+        source_reader(source, input_format=profile, series=0, channel_name_field=None),
     ):
         pass
     assert "level 0" in str(error.value)
     with pytest.raises(ValueError, match="Unsupported RGB photometric/codec"):
-        convert(source, output, input_type=profile, compression="Uncompressed")
+        convert(source, output, input_format=profile, compression="Uncompressed")
     assert output.read_bytes() == b"KEEP EXISTING OUTPUT"
     assert source.read_bytes() == original
     assert not list(tmp_path.glob(".omeify-*.partial"))
@@ -89,7 +89,7 @@ def test_unsupported_reduced_colors_are_quarantined_without_decoding(
     monkeypatch.setattr(TiffPlaneReader, "_decode_segment", decode_usable)
     with (
         pytest.warns(PyramidWarning, match="Unsupported RGB photometric/codec"),
-        source_reader(source, input_type=profile) as image,
+        source_reader(source, input_format=profile) as image,
     ):
         assert not decoded_offsets  # Opening and quarantine inspect metadata only.
         assert len(image.levels) == 1
@@ -98,7 +98,7 @@ def test_unsupported_reduced_colors_are_quarantined_without_decoding(
             image.asarray(level=1)
     assert decoded_offsets
     with pytest.warns(PyramidWarning, match="Unsupported RGB photometric/codec"):
-        convert(source, output, input_type=profile, compression="Deflate",
+        convert(source, output, input_format=profile, compression="Deflate",
                 pyramid_levels=1, tile_size=32, max_workers=1, cache_directory=tmp_path)
     with OMETiffReader(output) as rebuilt:
         assert len(rebuilt.levels) == 2
@@ -123,7 +123,7 @@ def test_direct_plane_reader_does_not_admit_unsupported_color_triples(tmp_path, 
 def test_supported_rgb_keeps_complete_small_rasters_at_every_level(tmp_path, profile, compression):
     path = tmp_path / "rgb.tif"
     pixels = color_source(path, profile, levels=True, compression=compression)
-    with source_reader(path, input_type=profile, series=0, channel_name_field=None) as image:
+    with source_reader(path, input_format=profile, series=0, channel_name_field=None) as image:
         assert image.image_type == "rgb" and image.channel_count == 1
         np.testing.assert_array_equal(image.asarray(), pixels)
         np.testing.assert_array_equal(image.asarray(level=1), pixels[::2, ::2])

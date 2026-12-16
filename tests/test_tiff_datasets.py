@@ -9,8 +9,9 @@ from ndpi_helpers import write_ndpi, write_set
 from omeify import OMETiffWriter, open_dataset, open_image
 
 
-@pytest.mark.parametrize("profile", ["tiff", "tiff_rgb", "svs", "qptiff"])
-def test_planar_session_does_not_create_fictitious_z_or_t(tmp_path, profile):
+@pytest.mark.parametrize("profile", ["tiff", "svs", "qptiff"])
+@pytest.mark.parametrize("explicit", [False, True])
+def test_planar_session_does_not_create_fictitious_z_or_t(tmp_path, profile, explicit):
     path = tmp_path / "image.tif"
     values = np.arange(3 * 32 * 48, dtype="uint8").reshape(32, 48, 3)
     options = {}
@@ -21,14 +22,15 @@ def test_planar_session_does_not_create_fictitious_z_or_t(tmp_path, profile):
             description="<PerkinElmer-QPI-ImageDescription/>", software="PerkinElmer-QPI"
         )
     tifffile.imwrite(path, values, tile=(16, 16), photometric="rgb", metadata=None, **options)
-    request = profile if profile == "tiff_rgb" else "auto"
-    with open_dataset(path, input_type=request) as ds:
+    request = {"input_format": profile, "require_image_type": "rgb"} if explicit else {}
+    with open_dataset(path, **request) as ds:
+        assert ds.input_format == profile
         assert ds.shape == (1, 1, 32, 48, 3) and ds.axes == "TZYXS"
         assert ds.axis_info("Z") is ds.axis_info("T") is None
         assert ds.cache_info()["loads"] == 0
         with pytest.raises(ValueError, match="no z axis"):
             ds.plane(z=0)
-        with ds.plane() as plane, open_image(path, input_type=request) as image:
+        with ds.plane() as plane, open_image(path, **request) as image:
             assert plane.pixel_size == image.pixel_size
             assert plane.levels == image.levels
             np.testing.assert_array_equal(plane.read_region(1, 9, 4, 13), values[1:9, 4:13])

@@ -27,14 +27,14 @@ def preflight_report(
 
 def completion_summary(report: Mapping[str, Any], output_path: Path) -> str:
     """A short display generated from the report, never a second stored model."""
-    if report.get("schema") == "omeify.dataset_operation/1":
+    if report.get("schema") == "omeify.dataset_operation/2":
         summary = completion_summary(report["writer_report"], output_path)
         return summary + " | explicit Z/T stack"
     if "outputs" in report:
         outputs = report["outputs"]
         count = sum(len(item["regions"]) for item in outputs)
         return f"Wrote {count} region(s) in {len(outputs)} file(s) | sampled verification passed"
-    if report.get("schema") == "omeify.extract_rgb/1":
+    if report.get("schema") == "omeify.extract_rgb/2":
         write = report["writer_report"]
         return escape_terminal(
             f"Wrote {output_path} | uint8 RGB | "

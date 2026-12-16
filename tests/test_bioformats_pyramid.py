@@ -119,7 +119,7 @@ def test_recovery_preserves_stored_pixels_and_unknown_phase(tmp_path, shapes, st
 def test_all_planes_share_one_recovered_grid(tmp_path, calibration, base_ome):
     path = tmp_path / "stack.ome.tif"
     base = write_pyramid(path, axes="TCZYX", calibration=calibration, base_ome=base_ome)
-    with pytest.warns(PyramidWarning, match="Bio-Formats") as caught, open_dataset(path, input_type="ome_tiff") as ds:
+    with pytest.warns(PyramidWarning, match="Bio-Formats") as caught, open_dataset(path, input_format="ome_tiff") as ds:
         assert len(ds.levels) == 3
         for t in range(2):
             for z in range(2):

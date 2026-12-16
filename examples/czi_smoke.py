@@ -89,7 +89,9 @@ def prepare(directory, *, download=False):
 def check_scene(path, series, native_scene, scene, temporary):
     rgb = scene.pixeltype.samples == 3
     expected = canonical(scene.asarray(maxworkers=1), scene.axes, rgb=rgb)
-    with open_dataset(path, input_type="czi", series=series) as dataset:
+    image_type = "rgb" if rgb else "multichannel"
+    with open_dataset(path, series=series, require_image_type=image_type) as dataset:
+        assert dataset.input_format == "czi"
         assert dataset.shape == expected.shape
         size_t = expected.shape[0]
         size_z = expected.shape[1 if rgb else 2]
@@ -118,12 +120,13 @@ def check_scene(path, series, native_scene, scene, temporary):
     for output_format in ("ome_tiff", "ome_zarr"):
         destination = temporary / f"{path.stem}-scene-{series}.{output_format}"
         report = convert(
-            path, destination, input_type="czi", series=series, output_format=output_format,
+            path, destination, series=series, output_format=output_format,
+            require_image_type=image_type,
             compression="Deflate" if output_format == "ome_tiff" else "ZSTD",
             tile_size=128, pyramid_levels=1, overwrite=False,
         )
         schema = ("dataset_operation_report.schema.json"
-                  if report["schema"] == "omeify.dataset_operation/1"
+                  if report["schema"] == "omeify.dataset_operation/2"
                   else "conversion_report.schema.json")
         validate_report(report, schema)
         if output_format == "ome_tiff":
@@ -137,7 +140,7 @@ def check_scene(path, series, native_scene, scene, temporary):
                 axes = axes.replace("C", "S")
             found = canonical(group["0"][:], axes, rgb=rgb)
         np.testing.assert_array_equal(found, expected)
-        with open_dataset(destination, input_type=output_format) as reread:
+        with open_dataset(destination, input_format=output_format) as reread:
             assert len(reread.levels) == 2
             if source_z_step is not None and size_z > 1:
                 assert np.isclose(reread.axis_info("Z").scale, source_z_step)

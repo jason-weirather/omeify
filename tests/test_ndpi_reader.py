@@ -32,7 +32,7 @@ def test_selection_is_lazy_ordered_and_uses_one_segment_cache(tmp_path):
     paths = [write_ndpi(tmp_path / f"{i}.ndpi", arr, name=f"C{i}", mode=17)
              for i, arr in enumerate(values)]
     manifest = write_set(tmp_path / "stack.ndpis", *paths)
-    image = source_reader(manifest, input_type="ndpis", cache_bytes=4096)
+    image = source_reader(manifest, input_format="ndpis", cache_bytes=4096)
     with image:
         assert image.backing_paths == (manifest, *paths)
         result = image.read_region(4, 10, 6, 30, channels=[2, 0, 2])
@@ -86,7 +86,7 @@ def test_calibration_and_associated_images(tmp_path):
     with pytest.raises(IndexError, match="series 0"):
         NDPIReader(path, series=1).open()
     with pytest.raises(ValueError, match="physical pixel size"):
-        convert(path, tmp_path / "uncalibrated.ome.tif", input_type="ndpi")
+        convert(path, tmp_path / "uncalibrated.ome.tif", input_format="ndpi")
 
 
 @pytest.mark.parametrize("defect", ["shape", "dtype", "calibration", "offset", "focus", "missing"])
@@ -149,7 +149,7 @@ def test_focus_selection_is_explicit_and_sorted_by_position(tmp_path):
                 np.testing.assert_array_equal(image.channels[0].asarray(), arr + (z + 1) * 10)
                 assert image.channels[0].source_metadata["focus_nm"] == 100 * (z - 1)
     dst = tmp_path / "focus.ome.tif"
-    report = convert(manifest, dst, input_type="ndpis", z=1, pyramid_levels=0)
+    report = convert(manifest, dst, input_format="ndpis", z=1, pyramid_levels=0)
     validate_report(report, "conversion_report.schema.json")
     assert report["options"]["z"] == 1
     np.testing.assert_array_equal(tifffile.imread(dst), np.stack([arr + 20, arr + 21]))
@@ -172,7 +172,7 @@ def test_rejects_unsupported_capture_and_invalid_plane_requests(tmp_path):
     with pytest.raises(ValueError, match="CaptureMode"):
         NDPIReader(path).open()
     with pytest.raises(ValueError, match="time"):
-        source_reader(path, input_type="ndpi", t=1)
+        source_reader(path, input_format="ndpi", t=1)
     with pytest.raises(TypeError, match="integer"):
         NDPIReader(path, z=True)
     with pytest.raises(ValueError, match="conflicts"):

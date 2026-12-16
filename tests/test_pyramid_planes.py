@@ -58,7 +58,7 @@ def test_another_zt_plane_cannot_advertise_a_contradictory_reduced_scale(tmp_pat
         child.tags["XResolution"].overwrite((20000, 1))
         child.tags["YResolution"].overwrite((40000, 3))
 
-    with pytest.warns(PyramidWarning) as caught, open_dataset(path, input_type="ome_tiff") as ds:
+    with pytest.warns(PyramidWarning) as caught, open_dataset(path, input_format="ome_tiff") as ds:
         assert len(ds.levels) == 1
         assert ds.cache_info()["loads"] == 0
         with ds.plane(z=1, t=1) as plane:
@@ -118,7 +118,7 @@ def test_authoritative_base_ome_calibration_ignores_other_plane_tiff_tags(tmp_pa
         page.tags["YResolution"].overwrite((12345, 1))
     with (
         warnings.catch_warnings(record=True) as caught,
-        open_dataset(path, input_type="ome_tiff") as ds,
+        open_dataset(path, input_format="ome_tiff") as ds,
     ):
         assert len(ds.levels) == 2
         with ds.plane(z=1, t=1) as plane:

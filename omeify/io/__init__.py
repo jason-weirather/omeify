@@ -21,6 +21,7 @@ from .vendor_tiff_readers import (
     LeicaSCNHEReader,
     NDPIReader,
     NDPISReader,
+    QPTiffReader,
 )
 
 __all__ = [
@@ -46,6 +47,7 @@ __all__ = [
     "LeicaSCNHEReader",
     "NDPIReader",
     "NDPISReader",
+    "QPTiffReader",
     "LabelImage",
     "MultichannelImage",
     "OMEImageSeries",

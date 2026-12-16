@@ -161,7 +161,7 @@ def test_grouped_exports_use_real_lazy_crops(input_file, tmp_path, writer_spy, s
         feature["properties"]["index"] = 10 - i
     output = tmp_path / "out.he.ome.tiff"
     report = crop(path, output_path=output, geojson=collection(*features), shatter=shatter)
-    assert report["schema"] == "omeify.crop/6" and report["shatter"] == shatter
+    assert report["schema"] == "omeify.crop/7" and report["shatter"] == shatter
     assert report["output_path"] == str(output) and "naming" not in report
     assert len(writer_spy) == len(report["outputs"]) == len(groups)
     if shatter is None:
@@ -195,7 +195,7 @@ def test_selected_channels_are_ordered_renamed_and_audited(input_file, tmp_path,
         {"source_index": 0, "source_name": "DAPI", "output_index": 1,
          "output_name": "DAPI"},
     ]
-    assert report["schema"] == "omeify.crop/6"
+    assert report["schema"] == "omeify.crop/7"
     assert report["channel_mapping"] == mapping
     assert len(writer_spy) == 2
     for call, output, bounds in zip(writer_spy, report["outputs"],
@@ -357,7 +357,7 @@ def test_rgb_and_label_remain_indivisible_logical_channels(tmp_path, writer_spy,
                      metadata={"axes": "YXS" if kind == "rgb" else "YX",
                                "PhysicalSizeX": .5, "PhysicalSizeY": .5,
                                "PhysicalSizeXUnit": "µm", "PhysicalSizeYUnit": "µm"})
-    kw = {"labels": kind == "label"}
+    kw = {"image_type": "label" if kind == "label" else None}
     r = crop(path, tmp_path / "out.ome.tif", bounds=(0, 0, 9, 10),
              channels=[(0, "Renamed")], **kw)
     assert writer_spy[0]["channels"] == [("Renamed",)]
@@ -542,7 +542,8 @@ def test_real_crop_collection_roundtrip(tmp_path, kind, shatter):
     boxes = [(2, 3, 40, 30), (25, 10, 45, 25), (12, 13, 50, 40)]
     doc = collection(*[rectangle_feature(b, name=n) for b, n in zip(boxes, ("zeta", "alpha", "zeta"))])
     destination = tmp_path / "regions.ome.tiff"
-    report = crop(source, destination, geojson=doc, shatter=shatter, labels=kind == "label",
+    report = crop(source, destination, geojson=doc, shatter=shatter,
+                  image_type="label" if kind == "label" else None,
                   compression="Deflate", tile_size=16)
     expected_groups = {
         None: [[1, 2, 3]], "by_index": [[1], [2], [3]], "by_name": [[1, 3], [2]],

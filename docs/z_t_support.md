@@ -22,7 +22,7 @@ calibration, and acquisition limits are described in the [CZI guide](czi.md).
 ```python
 from omeify import open_dataset
 
-with open_dataset("input.ome.tif", input_type="ome_tiff") as dataset:
+with open_dataset("input.ome.tif", input_format="ome_tiff") as dataset:
     print(dataset.axes, dataset.shape)  # Logical TCZYX, TZYXS, or TZYX
     print(dataset.native_axes, dataset.native_shape)  # Original storage
     print(dataset.axis_info("Z"), dataset.axis_info("T"))
@@ -38,11 +38,12 @@ with open_dataset("input.ome.tif", input_type="ome_tiff") as dataset:
         next_patch = next_image.read_region(0, 128, 0, 128, channels=[0])
 ```
 
-Substitute `input_type="ome_zarr"` for a local Zarr directory or a plain
+You can also omit `input_format` for automatic detection. Use
+`input_format="ome_zarr"` to select a local Zarr directory or a plain
 HTTP(S)/S3 store root. Existing remote options, authentication rules and path
 containment checks remain in force. `group=` explicitly selects a Zarr child
 image. `series=` selects a declared image/series, not a Z plane. For local CZI,
-use `input_type="czi"`; `series=` selects the zero-based ordinal of sorted CZI
+use `input_format="czi"`; `series=` selects the zero-based ordinal of sorted CZI
 scene IDs.
 
 As of 0.27, `open_dataset(path)` also works for plain and vendor TIFF
@@ -50,7 +51,8 @@ profiles. NDPI and NDPIS expose focal planes. Other newly supported TIFF
 profiles have no Z/T selectors. These readers use on-demand decoding.
 [Philips iSyntax](isyntax.md) supports `dataset.plane()` and
 `dataset.plane(native_level=n)` for its single RGB slide. Omit Z and T.
-A concrete profile skips the automatic header probe.
+Use `input_format` to select an explicit format and `require_image_type` to
+check the resolved interpretation of the dataset.
 Entering the dataset discovers metadata without decoding
 pixels. `plane()` returns an unopened, immutable, borrowed Image. Closing that
 Image does not close or clear the dataset. Keep the owning dataset open until
@@ -168,7 +170,7 @@ Companion-file loading remains disabled; multi-file OME-TIFF is not supported.
 ## Explicit blocks and selections
 
 ```python
-with open_dataset("input.zarr", input_type="ome_zarr") as dataset:
+with open_dataset("input.zarr", input_format="ome_zarr") as dataset:
     block = dataset.read_block(
         0, 64, 0, 64, z=slice(10, 13), t=2,
         channels=[1, 0, 1], max_bytes=16 * 1024 * 1024,
@@ -301,7 +303,7 @@ evicted frame from being decoded again when playback loops.
 ```python
 from omeify import PlaneRequest, PrefetchPolicy, open_dataset
 
-with open_dataset("input.zarr", input_type="ome_zarr") as dataset:
+with open_dataset("input.zarr", input_format="ome_zarr") as dataset:
     request = PlaneRequest((100, 356, 200, 456), z=12, t=3, channels=(0, 1))
     futures = dataset.hint_navigation(
         request, axis="Z", direction=1, count=1,
@@ -342,7 +344,7 @@ close them or flatten their Z/T axes into image series.
 ```python
 from omeify import OMEZarrWriter, OMETiffWriter, open_dataset
 
-with open_dataset("input.ome.tif", input_type="ome_tiff") as dataset:
+with open_dataset("input.ome.tif", input_format="ome_tiff") as dataset:
     OMETiffWriter("stack.ome.tif", compression="Deflate", overwrite=False,
                   tile_size=128, pyramid_levels=2).write_dataset(dataset)
     OMEZarrWriter("stack.zarr", tile_size=128, pyramid_levels=3).write_dataset(
@@ -430,27 +432,27 @@ The output contracts are the required OME XSD and
 
 ```bash
 # Whole selected series is preserved by default (no all-planes flag).
-omeify convert input.ome.tif -o full.zarr --type ome_tiff \
+omeify convert input.ome.tif -o full.zarr \
   --output-format ome_zarr --pyramid-axes auto --chunk-z 1
 
 # Restrict Z only; omitted T remains at its complete source extent.
-omeify convert input.zarr -o subset.ome.tif --type ome_zarr \
+omeify convert input.zarr -o subset.ome.tif \
   --z-range 10 30 --compression Deflate --no-overwrite
 
 # For a source without a physical Z step, explicitly authorize index-only Z.
-omeify convert ordinal.zarr -o ordinal.ome.tif --type ome_zarr \
+omeify convert ordinal.zarr -o ordinal.ome.tif \
   --z-spacing-ordinal --compression Deflate
 
 # Or supply a measured/known Z step with an independent physical unit.
-omeify convert ordinal.zarr -o calibrated.ome.tif --type ome_zarr \
+omeify convert ordinal.zarr -o calibrated.ome.tif \
   --z-spacing-size 500 --z-spacing-unit nm --compression Deflate
 
 # Restrict both Z and T to export an ordinary 2D observation.
-omeify convert input.ome.tif -o plane.ome.tif --type ome_tiff \
+omeify convert input.ome.tif -o plane.ome.tif \
   --t-index 3 --z-index 12 --no-overwrite
 
 # One fixed numerical mutation mapping per channel across all Z/T by default.
-omeify mutate float.zarr -o compact.zarr --type ome_zarr \
+omeify mutate float.zarr -o compact.zarr \
   --output-format ome_zarr --dtype uint16 --range-mode full
 ```
 

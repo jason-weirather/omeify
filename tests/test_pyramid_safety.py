@@ -64,7 +64,7 @@ def test_conflicting_pyramid_warns_and_exposes_only_unchanged_native_pixels(tmp_
     axes = {"rgb": "YXS", "label": "YX"}.get(kind, "CYX")
     expected = write_pyramid(path, axes=axes)
     reader = (OMETiffLabelReader(path) if kind == "label" else
-              source_reader(path, input_type="ome_tiff") if kind == "source_reader" else
+              source_reader(path, input_format="ome_tiff") if kind == "source_reader" else
               OMETiffReader(path))
     with pytest.warns(PyramidWarning, match="[Pp]yramid") as caught, reader as image:
         assert len(image.levels) == 1
@@ -123,7 +123,7 @@ def test_fallback_is_shared_by_dataset_planes_blocks_and_borrowed_views(tmp_path
     native = write_pyramid(path, axes="TCZYX")
     with (
         pytest.warns(PyramidWarning, match="[Pp]yramid") as caught,
-        open_dataset(path, input_type="ome_tiff") as dataset,
+        open_dataset(path, input_format="ome_tiff") as dataset,
     ):
         assert len(dataset.levels) == 1
         assert dataset.shape == native.shape
@@ -169,11 +169,11 @@ def test_convert_rebuilds_from_native_and_preserves_all_axes(tmp_path, axes):
     source, output = tmp_path / "source.ome.tif", tmp_path / "rebuilt.ome.tif"
     native = write_pyramid(source, axes=axes)
     with pytest.warns(PyramidWarning, match="[Pp]yramid"):
-        convert(source, output, input_type="ome_tiff", compression="Deflate",
+        convert(source, output, input_format="ome_tiff", compression="Deflate",
                 tile_size=16, pyramid_levels=2, max_workers=1, cache_directory=tmp_path)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        with open_dataset(output, input_type="ome_tiff") as dataset:
+        with open_dataset(output, input_format="ome_tiff") as dataset:
             assert len(dataset.levels) == 3
             assert dataset.levels[1].plane_metadata.pixel_size == PixelSize(1.0, 1.5, "µm")
             if axes == "TCZYX":
@@ -272,7 +272,7 @@ def test_warning_promoted_to_error_rolls_back_open_and_allows_reopening(
         closed_handles.append(handle)
 
     monkeypatch.setattr(tifffile.TiffFile, "close", record_close)
-    reader = OMETiffReader(path) if kind == "image" else open_dataset(path, input_type="ome_tiff")
+    reader = OMETiffReader(path) if kind == "image" else open_dataset(path, input_format="ome_tiff")
     with warnings.catch_warnings():
         warnings.simplefilter("error", PyramidWarning)
         with pytest.raises(PyramidWarning):

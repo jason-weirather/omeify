@@ -10,6 +10,7 @@ import numpy as np
 
 from ._spatial_views import SpatialSource, plan_for
 from .channel import Channel
+from .formats import InputFormat, check_image_type
 from .image_metadata import ImageLevel, ImageMetadata, integer
 from .image_source import ChannelSelection, ImageSource
 from .pixel_size import PixelSize
@@ -35,6 +36,7 @@ class Image:
             raise TypeError("owns_source must be a boolean")
         self._source = source
         self._owns_source = owns_source
+        self._required_image_type: ImageType | None = None
         self._active = False
         self._context_active = False
         self._generation = 0
@@ -63,6 +65,12 @@ class Image:
     @property
     def dtype(self) -> np.dtype:
         return self._metadata.dtype
+
+    @property
+    def input_format(self) -> InputFormat | None:
+        """Source format of this image or view, or None if there is no single origin."""
+        self._ensure_open()
+        return self._source._input_format
 
     @property
     def image_type(self) -> ImageType:
@@ -214,6 +222,7 @@ class Image:
         elif not self._source.is_open:
             raise RuntimeError("Borrowed source must already be open")
         try:
+            check_image_type(self._source.metadata.image_type, self._required_image_type)
             if self._source.metadata.image_type not in self._accepted_types:
                 raise TypeError(
                     f"{type(self).__name__} cannot wrap {self._source.metadata.image_type!r} pixels"

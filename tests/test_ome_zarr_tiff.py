@@ -24,7 +24,7 @@ def test_tiff_to_zarr_preserves_values_channels_and_calibration(tmp_path,dtype):
         "axes":"CYX","PhysicalSizeX":.5,"PhysicalSizeXUnit":"µm",
         "PhysicalSizeY":.6,"PhysicalSizeYUnit":"µm","Channel":{"Name":["DAPI","CD3"]},
         "Description":"PRIVATE-SOURCE"})
-    report=convert(source,tmp_path/"output",input_type="ome_tiff",output_format="ome_zarr",tile_size=16)
+    report=convert(source,tmp_path/"output",input_format="ome_tiff",output_format="ome_zarr",tile_size=16)
     assert report["input_file"]["size_bytes"]==source.stat().st_size
     with OMEZarrReader(tmp_path/"output") as image:
         np.testing.assert_array_equal(image.asarray(),data)
@@ -56,11 +56,11 @@ def test_tiff_reader_recovers_linked_image_origin(tmp_path,method):
 @pytest.mark.parametrize("version",["0.4","0.5","0.6"])
 def test_zarr_tiff_zarr_full_round_trip_with_real_xsd(tmp_path,version):
     expected,_,_=fixture(tmp_path/"a",version=version)
-    convert(tmp_path/"a",tmp_path/"b.ome.tif",input_type="ome_zarr",compression="Uncompressed",tile_size=16)
+    convert(tmp_path/"a",tmp_path/"b.ome.tif",input_format="ome_zarr",compression="Uncompressed",tile_size=16)
     with OMETiffReader(tmp_path/"b.ome.tif") as im:
         np.testing.assert_array_equal(im.asarray(),expected)
         assert im.origin_yx==(11.25,-9.5)
-    convert(tmp_path/"b.ome.tif",tmp_path/"c",input_type="ome_tiff",output_format="ome_zarr",tile_size=16)
+    convert(tmp_path/"b.ome.tif",tmp_path/"c",input_format="ome_tiff",output_format="ome_zarr",tile_size=16)
     with OMEZarrReader(tmp_path/"c") as im:
         np.testing.assert_array_equal(im.asarray(),expected)
         assert im.origin_yx==(11.25,-9.5)

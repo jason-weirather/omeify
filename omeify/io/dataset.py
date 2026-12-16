@@ -19,7 +19,9 @@ from ._selection import normalize_channel_indices
 from .base import _semantic_image
 from .dataset_metadata import selected_index
 from .dataset_source import check_dataset_source, validate_dataset_levels
+from .formats import InputFormat, InputSelection, check_image_type
 from .image_metadata import integer
+from .spec import ImageType
 from .image_source import ImageSource
 from .prefetch import PlaneRequest, PrefetchPolicy, PrefetchQueue
 from .read_cache import DEFAULT_CACHE_BYTES
@@ -37,6 +39,7 @@ class _DatasetPlaneSource(ImageSource):
     def __init__(self, dataset, z, t, level, metadata):
         super().__init__(metadata)
         self.dataset = dataset
+        self._input_format = dataset.input_format
         self._session = dataset.generation
         self.plane_selection = PlaneSelection(z, t, level, dataset.identity)
         self._level_map = dataset._plane_level_map(level)
@@ -79,12 +82,13 @@ class ImageDataset:
     are read merely to open or select a plane. Background work is opt-in through
     ``prefetch`` or ``hint_navigation``; it is never enabled by construction.
     """
-    def __init__(self, source, *, owns_source=True):
+    def __init__(self, source, *, owns_source=True, require_image_type: ImageType | None = None):
         check_dataset_source(source)
         if not isinstance(owns_source, bool):
             raise TypeError("owns_source must be boolean")
         self._source = source
         self._owns_source = owns_source
+        self._required_image_type = require_image_type
         self._active = False
         self._generation = 0
         self._source_generation = -1
@@ -133,7 +137,9 @@ class ImageDataset:
         elif not self._source.is_open:
             raise RuntimeError("Borrowed source must already be open")
         try:
-            self._levels = validate_dataset_levels(self._source.dataset_levels)
+            levels = validate_dataset_levels(self._source.dataset_levels)
+            check_image_type(levels[0].plane_metadata.image_type, self._required_image_type)
+            self._levels = levels
         except BaseException:
             if self._owns_source:
                 self._source.close()
@@ -211,6 +217,12 @@ class ImageDataset:
         while hasattr(source, "parent"):
             source = source.parent._source
         return source
+
+    @property
+    def input_format(self) -> InputFormat | None:
+        """Resolved storage family of this dataset, including selected views."""
+        self._ensure_open()
+        return getattr(self._storage_source(), "_input_format", None)
 
     @property
     def native_axes(self):
@@ -586,59 +598,64 @@ class ImageDataset:
 
 
 def open_dataset(
-    path: str | Path, *, input_type: str = "auto", series: int = 0, group: str = "",
+    path: str | Path, *, input_format: InputSelection = "auto", series: int = 0, group: str = "",
+    require_image_type: ImageType | None = None,
     image_type: str | None = None, channel_name_field: str | None = None,
     intrinsic_only: bool = False, storage_options: dict | None = None,
     cache_bytes: int = DEFAULT_CACHE_BYTES,
 ) -> ImageDataset:
     """Construct an unopened source session without requiring a Z/T selection.
 
-    Automatic profile resolution reads metadata only. A session owns a shared
+    require_image_type validates the resolved pixels on open, before any reads.
+    Automatic format detection reads metadata only. A session owns a shared
     regional cache. Use plane() to borrow a 2D observation within its lifetime.
     """
-    from .resolution import resolve_input_type
+    from .resolution import resolve_input_format
     from .source_reader import source_reader
 
     series = integer(series, "series")
-    input_type = resolve_input_type(path, input_type=input_type, series=series)
-    if channel_name_field is not None and input_type != "qptiff_fusion":
-        raise ValueError("channel_name_field is only valid for qptiff_fusion input")
-    if input_type in {"czi", "isyntax"}:
-        label = "CZI" if input_type == "czi" else "iSyntax"
+    input_format = resolve_input_format(path, input_format=input_format)
+    if channel_name_field is not None and input_format != "qptiff":
+        raise ValueError("channel_name_field is only valid for qptiff input")
+    if input_format in {"czi", "isyntax"}:
+        label = "CZI" if input_format == "czi" else "iSyntax"
         if group or intrinsic_only or storage_options is not None or "://" in str(path):
             raise ValueError(f"{label} dataset access requires a local, self-contained file")
         if image_type is not None:
             raise ValueError(f"{label} pixel interpretation is declared by the source")
-        if input_type == "isyntax":
+        if input_format == "isyntax":
             from .isyntax import IsyntaxSource
-            return ImageDataset(IsyntaxSource(path, series=series, cache_bytes=cache_bytes))
-        from .czi import CziSource
-        return ImageDataset(CziSource(path, series=series, cache_bytes=cache_bytes,
-                                      _allow_default_selection=True))
-    if input_type == "ome_zarr":
+            source = IsyntaxSource(path, series=series, cache_bytes=cache_bytes)
+        else:
+            from .czi import CziSource
+            source = CziSource(path, series=series, cache_bytes=cache_bytes,
+                               _allow_default_selection=True)
+    elif input_format == "ome_zarr":
         from .ome_zarr.reader import ZarrSource
-        return ImageDataset(ZarrSource(path, series=series, group=group,
+        source = ZarrSource(path, series=series, group=group,
             image_type=image_type, intrinsic_only=intrinsic_only, storage_options=storage_options,
-            cache_bytes=cache_bytes, _allow_default_selection=True))
-    if input_type == "ome_tiff":
+            cache_bytes=cache_bytes, _allow_default_selection=True)
+    elif input_format == "ome_tiff":
         if group or intrinsic_only or storage_options is not None or "://" in str(path):
             raise ValueError("TIFF dataset access requires a local, self-contained file")
         if image_type not in (None, "label"):
             raise ValueError("OME-TIFF permits only an explicit label override")
         from ._tiff_sources.ome import OMESource
-        return ImageDataset(OMESource(path, series=series, labels=image_type == "label",
-            cache_bytes=cache_bytes, _allow_default_selection=True))
-    from ._tiff_sources.dataset import TiffDatasetSource
+        source = OMESource(path, series=series, labels=image_type == "label",
+            cache_bytes=cache_bytes, _allow_default_selection=True)
+    else:
+        from ._tiff_sources.dataset import TiffDatasetSource
 
-    # Establish the common focal grid from the first observation. Accessing
-    # any actual non-singleton plane still requires an explicit Z selection.
-    reader = source_reader(
-        path, input_type=input_type, series=series, group=group, image_type=image_type,
-        channel_name_field=channel_name_field, intrinsic_only=intrinsic_only,
-        storage_options=storage_options, cache_bytes=cache_bytes,
-        z=0 if input_type in {"ndpi", "ndpis"} else None,
-    )
-    return ImageDataset(TiffDatasetSource(reader._file_source))
+        # Establish the common focal grid from the first observation. Accessing
+        # any actual non-singleton plane still requires an explicit Z selection.
+        reader = source_reader(
+            path, input_format=input_format, series=series, group=group, image_type=image_type,
+            channel_name_field=channel_name_field, intrinsic_only=intrinsic_only,
+            storage_options=storage_options, cache_bytes=cache_bytes,
+            z=0 if input_format in {"ndpi", "ndpis"} else None,
+        )
+        source = TiffDatasetSource(reader._file_source)
+    return ImageDataset(source, require_image_type=require_image_type)
 
 
 class PlaneReaderMixin:

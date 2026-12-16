@@ -296,7 +296,7 @@ def test_conversion_preserves_dtype_and_rebuilds_pyramid(
     report = convert(
         source,
         output,
-        input_type="ome_tiff",
+        input_format="ome_tiff",
         compression=compression,
         tile_size=16,
         pyramid_levels=2,
@@ -358,7 +358,7 @@ def test_channel_rename_and_omit_uuid(tmp_path: Path) -> None:
     report = convert(
         source,
         output,
-        input_type="ome_tiff",
+        input_format="ome_tiff",
         rename_channels={"Marker 1": "DAPI"},
         rename_channels_by="name",
         display_uuid=False,
@@ -381,7 +381,7 @@ def test_akoya_qptiff_profile_ignores_source_pyramid(tmp_path: Path) -> None:
     report = convert(
         source,
         output,
-        input_type="qptiff_mif",
+        input_format="qptiff",
         compression="Uncompressed",
         tile_size=16,
         pyramid_levels=1,
@@ -435,7 +435,7 @@ def test_akoya_he_qptiff_writes_one_interleaved_rgb_ifd(tmp_path: Path) -> None:
     report = convert(
         source,
         output,
-        input_type="qptiff_he",
+        input_format="qptiff",
         compression="Uncompressed",
         tile_size=16,
         pyramid_levels=1,
@@ -490,7 +490,7 @@ def test_indica_mif_reader_parses_channels_ifd_map_and_tiff_resolution(
     _write_synthetic_indica_mif(source, data)
 
     with IndicaMIFTiffReader(source) as reader:
-        assert reader.input_type_description == "Indica Labs/HALO mIF TIFF"
+        assert reader.input_format_description == "Indica Labs/HALO mIF TIFF"
         assert reader.axes == "CYX"
         assert reader.shape == data.shape
         assert reader.channel_names == ("DAPI", "CD3 (Opal 480)")
@@ -553,7 +553,7 @@ def test_indica_mif_conversion_rebuilds_pyramid_and_writes_micrometer_scale(
     report = convert(
         source,
         output,
-        input_type="indica_mif",
+        input_format="indica",
         compression="Uncompressed",
         tile_size=16,
         pyramid_levels=1,
@@ -599,7 +599,7 @@ def test_indica_mif_without_resolution_requires_or_accepts_explicit_pixel_size(
         convert(
             source,
             output,
-            input_type="indica_mif",
+            input_format="indica",
             compression="Uncompressed",
             tile_size=16,
             pyramid_levels=0,
@@ -608,7 +608,7 @@ def test_indica_mif_without_resolution_requires_or_accepts_explicit_pixel_size(
     report = convert(
         source,
         output,
-        input_type="indica_mif",
+        input_format="indica",
         pixel_size=PixelSize(0.51, 0.52, "µm"),
         compression="Uncompressed",
         tile_size=16,
@@ -635,7 +635,7 @@ def test_aperio_svs_reads_mpp_and_drops_vendor_description(tmp_path: Path) -> No
     report = convert(
         source,
         output,
-        input_type="svs",
+        input_format="svs",
         compression="Uncompressed",
         tile_size=16,
         pyramid_levels=0,
@@ -689,7 +689,7 @@ def test_jpeg_411_requires_tile_size_divisible_by_32(tmp_path: Path) -> None:
         convert(
             source,
             output,
-            input_type="qptiff_he",
+            input_format="qptiff",
             compression="JPEG",
             jpeg_subsampling="411",
             tile_size=16,
@@ -709,7 +709,7 @@ def test_he_default_jpeg_uses_required_imagecodecs(tmp_path: Path) -> None:
     report = convert(
         source,
         output,
-        input_type="qptiff_he",
+        input_format="qptiff",
         tile_size=16,
         pyramid_levels=0,
     )
@@ -738,7 +738,7 @@ def test_zero_pyramid_levels_writes_base_only(tmp_path: Path) -> None:
     report = convert(
         source,
         output,
-        input_type="ome_tiff",
+        input_format="ome_tiff",
         compression="Uncompressed",
         tile_size=16,
         pyramid_levels=0,
@@ -760,7 +760,7 @@ def test_strip_source_and_mismatched_output_grid(tmp_path: Path) -> None:
     report = convert(
         source,
         output,
-        input_type="ome_tiff",
+        input_format="ome_tiff",
         compression="Uncompressed",
         tile_size=16,
         pyramid_levels=2,
@@ -781,7 +781,7 @@ def test_float32_dtype_and_miti_type_are_preserved(tmp_path: Path) -> None:
     report = convert(
         source,
         output,
-        input_type="ome_tiff",
+        input_format="ome_tiff",
         compression="Uncompressed",
         tile_size=16,
         pyramid_levels=1,
@@ -803,7 +803,7 @@ def test_significant_bits_matches_spec_width(tmp_path: Path) -> None:
     report = convert(
         source,
         output,
-        input_type="ome_tiff",
+        input_format="ome_tiff",
         compression="Uncompressed",
         tile_size=16,
         pyramid_levels=0,
@@ -825,7 +825,7 @@ def test_unsupported_dtype_fails_without_casting(tmp_path: Path) -> None:
         convert(
             source,
             output,
-            input_type="qptiff_mif",
+            input_format="qptiff",
             compression="Uncompressed",
             tile_size=16,
             pyramid_levels=0,
@@ -842,7 +842,7 @@ def test_input_and_output_must_differ(tmp_path: Path) -> None:
         convert(
             source,
             source,
-            input_type="ome_tiff",
+            input_format="ome_tiff",
             compression="Uncompressed",
             tile_size=16,
             pyramid_levels=0,
@@ -859,7 +859,7 @@ def test_explicit_pyramid_level_count_must_be_possible(tmp_path: Path) -> None:
         convert(
             source,
             output,
-            input_type="ome_tiff",
+            input_format="ome_tiff",
             compression="Uncompressed",
             tile_size=16,
             pyramid_levels=10,
@@ -916,15 +916,17 @@ def test_click_group_exposes_version_inspect_mutate_and_convert() -> None:
 
     convert_help = CliRunner().invoke(main, ["convert", "--help"])
     assert convert_help.exit_code == 0
-    assert "qptiff_he" in convert_help.output
+    assert "--input-format" in convert_help.output
+    assert "--require-image-type" in convert_help.output
+    assert "qptiff" in convert_help.output
     assert "svs" in convert_help.output
-    assert "indica_mif" in convert_help.output
+    assert "indica" in convert_help.output
     assert "--jpeg-quality" in convert_help.output
     assert "--jpeg-subsampling" in convert_help.output
     assert "--software" not in convert_help.output
 
 
-def test_cli_svs_type_routes_to_rgb_converter(tmp_path: Path) -> None:
+def test_cli_svs_format_routes_to_rgb_converter(tmp_path: Path) -> None:
     import json
 
     from click.testing import CliRunner
@@ -945,7 +947,7 @@ def test_cli_svs_type_routes_to_rgb_converter(tmp_path: Path) -> None:
             str(output),
             "--output-json",
             "-",
-            "--type",
+            "--input-format",
             "svs",
             "--compression",
             "Uncompressed",
@@ -998,7 +1000,7 @@ def test_convert_helper_dogfoods_public_ome_tiff_writer(
     report = convert(
         source,
         output,
-        input_type="ome_tiff",
+        input_format="ome_tiff",
         compression="Uncompressed",
         tile_size=16,
         pyramid_levels=0,

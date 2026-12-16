@@ -111,7 +111,7 @@ def test_real_one_row_strip_time_series_remains_correct_after_eviction(tmp_path)
         path, values, ome=True, rowsperstrip=1, photometric="minisblack",
         metadata={"axes": "TYX", "PhysicalSizeX": 0.5, "PhysicalSizeY": 0.5},
     )
-    with open_dataset(path, input_type="ome_tiff", cache_bytes=1024) as dataset:
+    with open_dataset(path, input_format="ome_tiff", cache_bytes=1024) as dataset:
         for t in range(12):
             with dataset.plane(t=t) as image:
                 np.testing.assert_array_equal(image.read_region(0, 32, 0, 48), values[t])

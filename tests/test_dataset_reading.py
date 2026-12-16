@@ -41,7 +41,7 @@ def test_tiff_all_dimension_orders(tmp_path, axis):
     p = tmp_path/"planes.ome.tif"
     write_tiff(p, axis)
     reference = values()
-    with open_dataset(p, input_type="ome_tiff") as ds:
+    with open_dataset(p, input_format="ome_tiff") as ds:
         assert ds.axes == "TCZYX"
         assert ds.shape == reference.shape
         assert ds.native_axes == axis
@@ -80,7 +80,7 @@ def test_tiff_requires_plane_choice_and_reader_navigation_shares_cache(tmp_path,
 
 def test_views_do_not_reconnect_or_close_parent(tmp_path):
     p=tmp_path/"a.ome.tif";write_tiff(p)
-    ds=open_dataset(p,input_type="ome_tiff").open()
+    ds=open_dataset(p,input_format="ome_tiff").open()
     view=ds.plane(z=0,t=0).open()
     patch=view.read_region(0,2,0,2)
     ds.close();ds.open()
@@ -124,7 +124,7 @@ def test_tiff_diagnostic_scan_limit_not_operational_limit(tmp_path,monkeypatch):
     p=tmp_path/"many.ome.tif"
     write_tiff(p,"ZYX",np.arange(4097,dtype=np.uint16).reshape(4097,1,1))
     monkeypatch.setattr(calibration,"_MAX_PAGES",1)
-    with open_dataset(p,input_type="ome_tiff") as ds:
+    with open_dataset(p,input_format="ome_tiff") as ds:
         assert ds.axis_info("Z").size==4097
         with ds.plane(z=4096) as im:
             assert im.read_region(0,1,0,1).item()==4096
@@ -142,7 +142,7 @@ def test_tiff_reversed_time_mapping(tmp_path):
     for t in range(3):
         etree.SubElement(px,"{"+ns['o']+"}TiffData",IFD=str(2-t),FirstT=str(t),PlaneCount="1")
     tifffile.imwrite(p,a,description=etree.tostring(root),metadata=None,photometric="minisblack")
-    with open_dataset(p,input_type="ome_tiff") as ds:
+    with open_dataset(p,input_format="ome_tiff") as ds:
         for t in range(3):
             with ds.plane(t=t) as plane:
                 assert plane.asarray()[0,0]==2-t
@@ -150,7 +150,7 @@ def test_tiff_reversed_time_mapping(tmp_path):
 
 def test_prefetch_opt_in_and_consumed_cache(tmp_path):
     p=tmp_path/"a.ome.tif";write_tiff(p)
-    with open_dataset(p,input_type="ome_tiff",cache_bytes=40000) as ds:
+    with open_dataset(p,input_format="ome_tiff",cache_bytes=40000) as ds:
         assert ds.prefetch_info()=={"enabled":False}
         futures=ds.hint_navigation(PlaneRequest((0,16,0,16),z=0,t=0),axis="Z")
         for future in futures:future.result(timeout=10)
@@ -271,7 +271,7 @@ def test_acquisition_measurements_are_separate_and_selection_aware(tmp_path):
         "Plane": {"DeltaT": [0, 1, 2, 10, 11, 12],
                   "PositionZ": [20, 22, 24, 20, 22, 24]},
     })
-    with open_dataset(path, input_type="ome_tiff") as dataset:
+    with open_dataset(path, input_format="ome_tiff") as dataset:
         assert dataset.axis_info("Z").origin is None
         assert dataset.axis_info("T").scale == 10
         record = dataset.acquisition_plane(z=2, t=1)

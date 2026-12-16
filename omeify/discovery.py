@@ -8,10 +8,10 @@ import numpy as np
 
 from .io.dataset import open_dataset
 from .io.dataset_metadata import AxisInfo
+from .io.formats import InputFormat, InputSelection, check_image_type
 from .io.image_metadata import ImageLevel, integer
 from .io.pixel_size import PixelSize
-from .io.resolution import resolve_input_type
-from .io.source_reader import InputSelection, InputType
+from .io.resolution import resolve_input_format
 from .io.spec import ImageType
 from .reports import complete_report, report_containers
 from .terminal import escape_terminal
@@ -23,7 +23,7 @@ class ImageDescription:
 
     series: int
     name: str | None
-    input_type: InputType
+    input_format: InputFormat
     image_type: ImageType
     axes: str
     shape: tuple[int, ...]
@@ -68,7 +68,7 @@ class SourceDescription:
             if image.focus_offsets_nm:
                 selectors.append(f"focus (nm)={list(image.focus_offsets_nm)}")
             lines.extend([
-                f"[{image.series}] {image.name or ''} {image.input_type} {image.image_type} "
+                f"[{image.series}] {image.name or ''} {image.input_format} {image.image_type} "
                 f"{image.axes} {image.shape} {image.dtype.name}",
                 f"  Channels {list(image.channel_names)}",
                 f"  Pixel size {sampling}, {len(image.levels)} level(s) " + " ".join(selectors),
@@ -80,7 +80,8 @@ class SourceDescription:
 def describe_source(
     path: str | Path,
     *,
-    input_type: InputSelection = "auto",
+    input_format: InputSelection = "auto",
+    require_image_type: ImageType | None = None,
     series: int | None = None,
     group: str = "",
     image_type: str | None = None,
@@ -93,11 +94,13 @@ def describe_source(
     By default, enumerate the series advertised by the primary reader. Later
     unsupported series are reported separately and never renumbered. Request
     a particular series to inspect only that image or diagnose a failure.
+    require_image_type checks every available image in the requested scope.
     """
+    resolved = resolve_input_format(path, input_format=input_format)
+
     def describe(index: int):
-        profile = resolve_input_type(path, input_type=input_type, series=index)
         with open_dataset(
-            path, input_type=profile, series=index, group=group,
+            path, input_format=resolved, series=index, group=group,
             image_type=image_type, channel_name_field=channel_name_field,
             intrinsic_only=intrinsic_only, storage_options=storage_options,
         ) as dataset:
@@ -106,7 +109,7 @@ def describe_source(
             # Plane zero supplies XY geometry without selecting pixels for the caller.
             with dataset.plane(z=0 if z else None, t=0 if t else None) as plane:
                 image = ImageDescription(
-                    series=index, name=names[index], input_type=profile,
+                    series=index, name=names[index], input_format=resolved,
                     image_type=plane.image_type, axes=plane.axes, shape=plane.shape,
                     dtype=plane.dtype, channel_names=plane.channel_names,
                     pixel_size=plane.pixel_size, levels=plane.levels, z=z, t=t,
@@ -126,4 +129,6 @@ def describe_source(
                 unavailable.append((index, str(exc)))
             else:
                 images.append(image)
+    for image in images:
+        check_image_type(image.image_type, require_image_type, series=image.series)
     return SourceDescription(tuple(images), tuple(paths), tuple(unavailable))

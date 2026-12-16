@@ -95,7 +95,7 @@ def resolve_z_spacing(dataset, *, z_spacing_size=None, z_spacing_unit=None,
     return None, "source"
 
 
-def process_dataset(input_path, output_path, *, operation, input_type, output_format="ome_tiff",
+def process_dataset(input_path, output_path, *, operation, input_format, output_format="ome_tiff",
         series=0, group="", z=None, t=None, z_range=None, t_range=None,
         preserve_rois=False,
         image_type=None, intrinsic_only=False, storage_options=None,
@@ -108,11 +108,11 @@ def process_dataset(input_path, output_path, *, operation, input_type, output_fo
         display_uuid=True,software=None,overwrite=True,cache_directory=None,
         jpeg_quality=90,jpeg_subsampling="422",opened_dataset=None):
     """Write the selected regular dataset, preserving fresh metadata policy."""
-    if preserve_rois and (input_type != "ome_tiff" or output_format != "ome_tiff"):
+    if preserve_rois and (input_format != "ome_tiff" or output_format != "ome_tiff"):
         raise ValueError("--preserve-rois requires OME-TIFF input and OME-TIFF output")
     if operation not in {"convert","mutate"}:
         raise ValueError("Unsupported dataset operation")
-    if input_type not in {"ome_tiff", "ome_zarr", "czi"}:
+    if input_format not in {"ome_tiff", "ome_zarr", "czi"}:
         raise ValueError("Stack workflows require OME-TIFF, OME-Zarr or CZI input")
     if output_format == "ome_tiff" and (pyramid_axes != "xy" or pyramid_factors is not None or
                                         chunk_z != 1 or max_block_bytes != 64*1024*1024):
@@ -132,7 +132,7 @@ def process_dataset(input_path, output_path, *, operation, input_type, output_fo
                     "float32_mantissa_bits=23 retains full float32 precision; use convert "
                     "when no pixel-value mutation is intended"
                 )
-    source,destination=validate_image_paths(input_path,output_path,input_type=input_type,
+    source,destination=validate_image_paths(input_path,output_path,input_format=input_format,
                                            output_format=output_format,overwrite=overwrite)
     renames,mode=validate_channel_rename_mapping(rename_channels,rename_channels_by)
     writer=image_writer(destination,output_format=output_format,compression=compression,
@@ -141,9 +141,10 @@ def process_dataset(input_path, output_path, *, operation, input_type, output_fo
         display_uuid=display_uuid,software=software,jpeg_quality=jpeg_quality,jpeg_subsampling=jpeg_subsampling)
     with ExitStack() as stack:
         original=(opened_dataset if opened_dataset is not None else stack.enter_context(
-            open_dataset(source,input_type=input_type,series=series,group=group,
+            open_dataset(source,input_format=input_format,series=series,group=group,
             image_type=image_type,intrinsic_only=intrinsic_only,storage_options=storage_options)))
         original._ensure_open()
+        resolved_type = original.image_type
         indices, names, channel_mapping = resolve_channel_selection(
             original.channel_names, original.image_type, channels, renames, mode,
         )
@@ -190,7 +191,8 @@ def process_dataset(input_path, output_path, *, operation, input_type, output_fo
         else:
             report=(writer.write_dataset(prepared, preserved_rois=preserved_rois)
                     if preserve_rois else writer.write_dataset(prepared))
-    input_report = {"path":str(source), "format":input_type, "series":series,
+    input_report = {"path":str(source), "input_format":input_format, "series":series,
+        "image_type":resolved_type,
         "group":group, "z_range":coordinates["z"], "t_range":coordinates["t"],
         "preserve_rois":preserve_rois, "z_spacing_policy":z_policy,
         "z_spacing_override": (None if z_spacing_size is None else {

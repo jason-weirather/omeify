@@ -3,6 +3,29 @@
   "$id": "https://github.com/jason-weirather/omeify/schemas/report_common.schema.json",
   "title": "Shared current operation-report structures",
   "$defs": {
+    "input_format": {
+      "description": "Resolved input family, independent of the selected image's interpretation.",
+      "enum": [
+        "tiff", "ome_tiff", "ome_zarr", "qptiff", "indica", "scn",
+        "svs", "ndpi", "ndpis", "czi", "isyntax"
+      ]
+    },
+    "mutation_input_format": {
+      "enum": ["tiff", "ome_tiff", "ome_zarr", "qptiff", "indica", "czi"]
+    },
+    "planar_input_format": {
+      "anyOf": [
+        {"$ref": "#/$defs/mutation_input_format"},
+        {"enum": ["ndpi", "ndpis"]}
+      ]
+    },
+    "image_type": {
+      "enum": ["multichannel", "rgb", "label"]
+    },
+    "image_type_override": {
+      "description": "Explicit source interpretation, when provided by the caller.",
+      "anyOf": [{"$ref": "#/$defs/image_type"}, {"type": "null"}]
+    },
     "shape": {
       "type": "array",
       "items": {
@@ -47,7 +70,7 @@
         }
       ]
     },
-    "tiff_rgb_calibration": {
+    "tiff_calibration": {
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -189,6 +212,7 @@
         "path",
         "size_bytes",
         "type_description",
+        "image_type",
         "dtype",
         "shape",
         "normalized_shape",
@@ -213,6 +237,9 @@
         "type_description": {
           "type": "string",
           "minLength": 1
+        },
+        "image_type": {
+          "$ref": "#/$defs/image_type"
         },
         "dtype": {
           "enum": [
@@ -289,7 +316,7 @@
           ]
         },
         "calibration": {
-          "$ref": "#/$defs/tiff_rgb_calibration"
+          "$ref": "#/$defs/tiff_calibration"
         },
         "channels": {
           "type": "array",
@@ -559,11 +586,7 @@
       ],
       "properties": {
         "image_type": {
-          "enum": [
-            "multichannel",
-            "rgb",
-            "label"
-          ]
+          "$ref": "#/$defs/image_type"
         },
         "channel_names": {
           "type": "array",
@@ -1725,7 +1748,7 @@
         "software",
         "float32_mantissa_bits",
         "max_workers",
-        "input_type",
+        "input_format",
         "series",
         "rename_channels",
         "rename_channels_by",
@@ -1757,23 +1780,8 @@
         "max_workers": {
           "$ref": "#/$defs/write_options/properties/max_workers"
         },
-        "input_type": {
-          "enum": [
-            "qptiff_mif",
-            "qptiff_fusion",
-            "indica_mif",
-            "ome_tiff",
-            "qptiff_he",
-            "svs",
-            "ndpi",
-            "ndpis",
-            "scn_he",
-            "tiff_rgb",
-            "tiff",
-            "ome_zarr",
-            "czi",
-            "isyntax"
-          ]
+        "input_format": {
+          "$ref": "#/$defs/input_format"
         },
         "preserve_rois": {"type": "boolean"},
         "series": {
@@ -1852,13 +1860,8 @@
         "intrinsic_only": {
           "type": "boolean"
         },
-        "image_type": {
-          "enum": [
-            null,
-            "multichannel",
-            "rgb",
-            "label"
-          ]
+        "image_type_override": {
+          "$ref": "#/$defs/image_type_override"
         }
       }
     },
@@ -1874,7 +1877,7 @@
         "software",
         "float32_mantissa_bits",
         "max_workers",
-        "input_type",
+        "input_format",
         "series",
         "rename_channels",
         "rename_channels_by",
@@ -1952,8 +1955,8 @@
             }
           ]
         },
-        "input_type": {
-          "$ref": "#/$defs/conversion_options/properties/input_type"
+        "input_format": {
+          "$ref": "#/$defs/mutation_input_format"
         },
         "preserve_rois": {"type": "boolean"},
         "series": {
@@ -2021,13 +2024,8 @@
         "intrinsic_only": {
           "type": "boolean"
         },
-        "image_type": {
-          "enum": [
-            null,
-            "multichannel",
-            "rgb",
-            "label"
-          ]
+        "image_type_override": {
+          "$ref": "#/$defs/image_type_override"
         }
       }
     },
@@ -2465,7 +2463,7 @@
         "max_workers",
         "output_format",
         "ngff_version",
-        "input_type",
+        "input_format",
         "series",
         "rename_channels",
         "rename_channels_by",
@@ -2501,23 +2499,8 @@
         "ngff_version": {
           "const": "0.5"
         },
-        "input_type": {
-          "enum": [
-            "qptiff_mif",
-            "qptiff_fusion",
-            "indica_mif",
-            "ome_tiff",
-            "qptiff_he",
-            "svs",
-            "ndpi",
-            "ndpis",
-            "scn_he",
-            "tiff_rgb",
-            "tiff",
-            "ome_zarr",
-            "czi",
-            "isyntax"
-          ]
+        "input_format": {
+          "$ref": "#/$defs/input_format"
         },
         "preserve_rois": {"type": "boolean"},
         "series": {
@@ -2596,13 +2579,8 @@
         "intrinsic_only": {
           "type": "boolean"
         },
-        "image_type": {
-          "enum": [
-            null,
-            "multichannel",
-            "rgb",
-            "label"
-          ]
+        "image_type_override": {
+          "$ref": "#/$defs/image_type_override"
         }
       }
     },
@@ -2616,7 +2594,7 @@
         "max_workers",
         "output_format",
         "ngff_version",
-        "input_type",
+        "input_format",
         "series",
         "rename_channels",
         "rename_channels_by",
@@ -2653,8 +2631,8 @@
         "ngff_version": {
           "const": "0.5"
         },
-        "input_type": {
-          "$ref": "#/$defs/conversion_options/properties/input_type"
+        "input_format": {
+          "$ref": "#/$defs/mutation_input_format"
         },
         "preserve_rois": {"type": "boolean"},
         "series": {
@@ -2722,13 +2700,8 @@
         "intrinsic_only": {
           "type": "boolean"
         },
-        "image_type": {
-          "enum": [
-            null,
-            "multichannel",
-            "rgb",
-            "label"
-          ]
+        "image_type_override": {
+          "$ref": "#/$defs/image_type_override"
         }
       }
     },

@@ -46,7 +46,7 @@ def test_public_stack_write_read_every_plane_and_xy_level(tmp_path,fmt,kind,dtyp
         validate_report(report,'dataset_write_report.schema.json')
         assert ds.is_open
     expected=values
-    with open_dataset(path,input_type=fmt,image_type='label' if kind=='label' else None) as back:
+    with open_dataset(path,input_format=fmt,image_type='label' if kind=='label' else None) as back:
         assert back.axes == axes
         assert back.shape == values.shape
         if fmt == 'ome_zarr':
@@ -81,7 +81,7 @@ def test_public_xyz_and_anisotropic_pyramids(tmp_path,axes_mode,kind,dtype):
     plan=plan_volume_pyramid((5,19,21),tile_size=16,levels=2,axes=axes_mode,spacing=(2,.5,.5))
     assert report['pyramid']['factors_zyx']==[list(f) for f in plan.steps]
     expected=values
-    with open_dataset(path,input_type='ome_zarr') as back:
+    with open_dataset(path,input_format='ome_zarr') as back:
         for level,shape in enumerate(plan.shapes):
             for t in range(2):
                 for z in range(shape[0]):
@@ -104,15 +104,15 @@ def test_public_dataset_conversion_and_global_mutation(tmp_path):
     tifffile.imwrite(source,a,ome=True,photometric='minisblack',metadata={
         'axes':'TZYX','PhysicalSizeX':.5,'PhysicalSizeY':.5,'PhysicalSizeZ':2})
     converted=tmp_path/'converted.zarr'
-    report=convert(source,converted,input_type='ome_tiff',output_format='ome_zarr',
+    report=convert(source,converted,input_format='ome_tiff',output_format='ome_zarr',
                    tile_size=16,pyramid_levels=1,pyramid_axes='xyz')
     validate_report(report,'dataset_operation_report.schema.json')
     out=tmp_path/'mutated.ome.tif'
-    report=mutate(converted,out,input_type='ome_zarr',dtype='uint8',range_mode='full',
+    report=mutate(converted,out,input_format='ome_zarr',dtype='uint8',range_mode='full',
                   compression='Deflate',tile_size=16,pyramid_levels=1)
     validate_report(report,'dataset_operation_report.schema.json')
     mapping=report['mutation']['channels'][0]['mapping']
-    with open_dataset(out,input_type='ome_tiff') as ds:
+    with open_dataset(out,input_format='ome_tiff') as ds:
         for t in range(2):
             for z in range(3):
                 with ds.plane(t=t,z=z) as p:

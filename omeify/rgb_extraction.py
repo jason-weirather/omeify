@@ -23,8 +23,10 @@ from .io.image_metadata import ImageLevel, ImageMetadata, integer
 from .io.image_source import ImageSource
 from .io.output import OutputFormat, image_writer
 from .io.pixel_size import PixelSize
-from .io.resolution import resolve_input_type
-from .io.source_reader import PLANAR_INPUT_TYPES, PlanarSelection, source_reader
+from .io.resolution import resolve_input_format
+from .io.formats import PLANAR_INPUT_FORMATS, PlanarSelection
+from .io.source_reader import open_image
+from .io.spec import ImageType
 from .reports import complete_report
 from .workflow import validate_image_paths
 
@@ -182,19 +184,21 @@ def _open_rgb_source(
 
 
 def probe_rgb(
-    input_path: str | Path, *, input_type: PlanarSelection = "auto", series: int = 0,
+    input_path: str | Path, *, input_format: PlanarSelection = "auto", series: int = 0,
     red: RGBSelector = "RED", green: RGBSelector = "GREEN", blue: RGBSelector = "BLUE",
     group: str = "", z: int | None = None, t: int | None = None,
     intrinsic_only: bool = False, storage_options: dict | None = None,
+    require_image_type: ImageType | None = None,
     image_type: str | None = None, channel_name_field: str | None = None,
 ) -> dict:
     """Inspect five small regions only. Never claims a whole-slide encoding audit."""
-    input_type = resolve_input_type(input_path, input_type=input_type, series=series)
-    if input_type not in PLANAR_INPUT_TYPES:
+    input_format = resolve_input_format(input_path, input_format=input_format)
+    if input_format not in PLANAR_INPUT_FORMATS:
         raise ValueError("extract-rgb supports only planar source types")
-    reader = source_reader(input_path, input_type=input_type, series=integer(series, "series"),
+    reader = open_image(input_path, input_format=input_format, series=integer(series, "series"),
                            group=group, z=z, t=t, intrinsic_only=intrinsic_only,
                            storage_options=storage_options, image_type=image_type,
+                           require_image_type=require_image_type,
                            channel_name_field=channel_name_field)
     with reader:
         indices = _channel_indices(reader, (red, green, blue))
@@ -221,6 +225,7 @@ def probe_rgb(
                 entry["low_byte_zero_fraction"] = float(np.mean((values & 255) == 0))
             stats.append(entry)
         return {
+            "input_format": input_format, "image_type": reader.image_type,
             "source_dtype": reader.dtype.name, "source_size_yx": [height, width],
             "samples_examined": int(sampled.shape[1]), "sample_windows": 5,
             "all_zero_rgb_fraction": float(np.mean(np.all(sampled == 0, axis=0))),
@@ -230,9 +235,10 @@ def probe_rgb(
 
 def extract_rgb(
     input_path: str | Path, output_path: str | Path, *,
-    input_type: PlanarSelection = "auto", output_format: OutputFormat = "ome_tiff",
+    input_format: PlanarSelection = "auto", output_format: OutputFormat = "ome_tiff",
     series: int = 0, group: str = "", z: int | None = None, t: int | None = None,
     intrinsic_only: bool = False, storage_options: dict | None = None,
+    require_image_type: ImageType | None = None,
     image_type: str | None = None, channel_name_field: str | None = None,
     red: RGBSelector = "RED", green: RGBSelector = "GREEN", blue: RGBSelector = "BLUE",
     encoding: RGBEncoding = "auto", background: RGBBackground = "keep",
@@ -254,8 +260,8 @@ def extract_rgb(
     default. Pyramids are automatic; no full-slide array is materialized. Lower
     bits can be discarded, so this is not fidelity-preserving ``convert``.
     """
-    input_type = resolve_input_type(input_path, input_type=input_type, series=series)
-    if input_type not in PLANAR_INPUT_TYPES:
+    input_format = resolve_input_format(input_path, input_format=input_format)
+    if input_format not in PLANAR_INPUT_FORMATS:
         raise ValueError("extract-rgb supports only planar source types")
     if not isinstance(overwrite, bool):
         raise TypeError("overwrite must be a boolean")
@@ -270,14 +276,16 @@ def extract_rgb(
         raise ValueError(f"Unsupported {output_format} extract-rgb compression; choose from {sorted(codecs)}")
     resolved_codec = compression or ("Deflate" if output_format == "ome_tiff" else "ZSTD")
     source_file, output_file = validate_image_paths(
-        input_path, output_path, overwrite=overwrite, input_type=input_type,
+        input_path, output_path, overwrite=overwrite, input_format=input_format,
         output_format=output_format,
     )
-    reader = source_reader(source_file, input_type=input_type, series=series, group=group,
+    reader = open_image(source_file, input_format=input_format, series=series, group=group,
                            z=z, t=t, intrinsic_only=intrinsic_only,
                            storage_options=storage_options, image_type=image_type,
+                           require_image_type=require_image_type,
                            channel_name_field=channel_name_field)
     with reader:
+        resolved_type = reader.image_type
         rgb, indices, resolved_encoding = _open_rgb_source(
             reader, red=red, green=green, blue=blue, encoding=encoding,
             background=background, name=name, pixel_size=pixel_size,
@@ -300,7 +308,8 @@ def extract_rgb(
         source_size = list(reader.levels[0].spatial_shape)
     return complete_report({
         "input_path": str(source_file), "output_path": str(output_file),
-        "input_type": input_type, "output_format": output_format, "source_series": series,
+        "input_format": input_format, "image_type": resolved_type,
+        "output_format": output_format, "source_series": series,
         "source_size_yx": source_size, "source_dtype": source_dtype,
         "source_group": group, "source_z": z, "source_t": t, "intrinsic_only": intrinsic_only,
         "channels": source_channels, "requested_encoding": encoding,

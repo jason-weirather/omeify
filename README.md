@@ -34,7 +34,7 @@ Omeify files: an OME-aware application such as **QuPath** can use a compatible
 OME-TIFF without installing Omeify.
 
 [Installation](#installation) · [Quick start](#quick-start) ·
-[Commands](#command-line) ·
+[Commands](#command-line) · [Migration](#migrating-to-031) ·
 [Supported inputs](#supported-file-conversions) ·
 [OME-TIFF contract](#the-ome-tiff-home-base) ·
 [OME-Zarr contract](#the-ome-zarr-home-base) ·
@@ -46,13 +46,14 @@ OME-TIFF without installing Omeify.
 
 Use `open_image` to read a region of a single observation. The same call
 works on supported TIFF, BigTIFF, OME-TIFF, SVS, QPTIFF, CZI, iSyntax, NDPI, NDPIS and
-OME-Zarr inputs. Set a profile only when you need a specific interpretation.
+OME-Zarr inputs. Omeify resolves the file format from metadata and the image
+type from the selected image. A model that needs RGB can state that directly.
 
 ```python
 import omeify
 
-with omeify.open_image("slide.svs") as image:
-    print(image.image_type, image.axes, image.shape, image.pixel_size)
+with omeify.open_image("slide.svs", require_image_type="rgb") as image:
+    print(image.input_format, image.image_type, image.axes, image.shape, image.pixel_size)
     print(image.channel_names)
     patch = image.read_region(0, 128, 0, 256)
 ```
@@ -61,7 +62,7 @@ with omeify.open_image("slide.svs") as image:
 `open_dataset(path)` gives a viewer one session for navigating levels and
 focal planes. Check `image.image_type` for RGB, multichannel or label semantics
 and `image.axes` for the array layout. Three separate intensity channels stay
-separate. [Image access and profile resolution](docs/image_sources.md#opening-a-file)
+separate. [Image access and format selection](docs/image_sources.md#opening-a-file)
 covers selection, calibration and ambiguity.
 
 ```bash
@@ -109,6 +110,33 @@ These operations return ordinary lazy images. Only requested pixels and
 the samples needed to compute them are read. For annotations already in
 original pixels, pass `coordinates="native"` to `read_region()` or `crop()`.
 
+### Migrating to 0.31
+
+This release removes the old CLI flag, Python keyword and specialized
+selectors. Most callers can omit the format entirely. A workflow that
+expects particular pixels should also specify `--require-image-type`
+or `require_image_type=` in Python.
+
+| Through 0.30 | From 0.31 |
+|---|---|
+| `--type FORMAT` | `--input-format FORMAT` |
+| Crop `--labels` or `labels=True` | `--image-type label` or `image_type="label"` |
+| `input_type=` and `item.input_type` | `input_format=` and `item.input_format` |
+| `reader.input_type_description` | `reader.input_format_description` for display, `reader.input_format` for program logic |
+| `qptiff_he` | `--input-format qptiff --require-image-type rgb` |
+| `qptiff_mif` | `--input-format qptiff --require-image-type multichannel --channel-name-field name` |
+| `qptiff_fusion` | `--input-format qptiff --require-image-type multichannel` with automatic channel naming |
+| `tiff_rgb` | `--input-format tiff --require-image-type rgb` |
+| `scn_he` | `--input-format scn` |
+| `indica_mif` | `--input-format indica` |
+
+The plain TIFF reader supports multiple images and reduced levels. Its RGB
+check applies to the selected image. Applications that require exactly one
+page without SubIFDs can still use `omeify.io.TiffRGBReader`. For QPTIFF,
+`name` requires a direct Name field on every channel. The default `auto`
+uses Biomarker, then Name, then a generated name. See the
+[report fields](docs/reports.md#input-formats-and-image-types-in-031) when updating JSON consumers.
+
 **Migrating to 0.29** · Omit `level` to read or write the current view.
 Explicit `level=0` requests the native grid for the retained area.
 `image.levels` describes the source pyramid even after cropping. Iterate
@@ -130,17 +158,18 @@ flowchart TD
     A --> B["describe_source"]
     A --> C["open_image"]
     A --> D["open_dataset"]
-    B --> E["Profile resolution"]
+    B --> E["Resolve input format"]
     C --> E
     D --> E
-    E --> F["TIFF and vendor profiles"]
+    E --> F["TIFF and vendor formats"]
     E --> G["CZI"]
     E --> T["Philips iSyntax"]
     E --> H["OME-Zarr"]
-    F --> I["Regional pixel access and caching"]
-    G --> I
-    T --> I
-    H --> I
+    F --> U["Resolve and check image type"]
+    G --> U
+    T --> U
+    H --> U
+    U --> I["Regional pixel access and caching"]
     I --> J["ImageDataset"]
     I --> K["Image"]
     J -->|"Select plane"| K
@@ -206,8 +235,8 @@ image products metadata-minimized. To retain linked ROI geometry and plane
 assignments, use `--preserve-rois` with **OME-TIFF input and output**:
 
 ```bash
-omeify convert input.ome.tif -o kept.ome.tif --type ome_tiff --preserve-rois
-omeify mutate float.ome.tif -o kept-float.ome.tif --type ome_tiff \
+omeify convert input.ome.tif -o kept.ome.tif --preserve-rois
+omeify mutate float.ome.tif -o kept-float.ome.tif \
   --float32-mantissa-bits 11 --preserve-rois
 ```
 
@@ -225,7 +254,7 @@ Inspect a slide, turn it into a standardized OME-TIFF, then inspect the output:
 
 ```bash
 omeify inspect slide.svs
-omeify convert slide.svs -o slide.ome.tif --type svs --no-overwrite
+omeify convert slide.svs -o slide.ome.tif --no-overwrite
 omeify inspect slide.ome.tif
 ```
 
@@ -233,14 +262,28 @@ To write OME-Zarr instead, choose the output format explicitly:
 
 ```bash
 omeify convert slide.ome.tif -o slide.ome.zarr \
-  --type ome_tiff --output-format ome_zarr
+  --output-format ome_zarr
 ```
 
-The selected input profile (`--type`) determines how pixels and calibration are
-interpreted; a filename suffix alone is not enough. `convert` preserves the
-source's numerical type and intensity scale, although lossy output compression
-and sRGB color conversion can change RGB values. Existing OME-TIFF and supported OME-Zarr images
-can also be converted into a fresh, normalized output.
+### Choose a format or require an image type
+
+`--input-format` defaults to `auto`. Use an explicit format to select a
+reader when the metadata is ambiguous. Use `--require-image-type` to check
+the resolved image before writing. A mismatch fails without reinterpreting
+the samples. A three-channel intensity image therefore fails an RGB check.
+
+```bash
+omeify convert slide.czi -o slide.ome.tif --require-image-type rgb
+omeify convert panel.qptiff -o panel.ome.tif --require-image-type multichannel
+omeify convert scan.tif -o scan.ome.tif --input-format tiff
+```
+
+`--image-type` remains a separate, explicit interpretation override for
+[supported inputs](docs/image_sources.md#how-omeify-resolves-input).
+`convert` preserves the source's numerical type and intensity scale.
+Lossy output compression and sRGB color conversion can change RGB values.
+Existing OME-TIFF and supported OME-Zarr images can also be converted into
+a fresh, normalized output.
 
 ### Select and rename channels during conversion or mutation
 
@@ -251,10 +294,10 @@ rename an occurrence. The same selectors work with `mutate`, which still require
 an explicit numerical mutation. Omitted selectors retain all channels.
 
 ```bash
-omeify convert multiplex.ome.tiff -o subset.ome.tiff --type ome_tiff \
+omeify convert multiplex.ome.tiff -o subset.ome.tiff \
   --channel DAPI --named-channel T_cells CD3 --channel 5
 
-omeify mutate float.ome.tiff -o subset-int.ome.tiff --type ome_tiff \
+omeify mutate float.ome.tiff -o subset-int.ome.tiff \
   --channel DAPI --channel CD3 --dtype uint16 --range-mode auto
 ```
 
@@ -277,11 +320,11 @@ supported declarations are:
 
 ```bash
 # Known physical step. The separate Z unit defaults to µm when omitted.
-omeify convert input.zarr --type ome_zarr --z-spacing-size 500 \
+omeify convert input.zarr --z-spacing-size 500 \
   --z-spacing-unit nm -o calibrated.ome.tiff
 
 # Intentionally index-only Z: preserve all sections, with no physical Z scale.
-omeify convert input.zarr --type ome_zarr --z-spacing-ordinal \
+omeify convert input.zarr --z-spacing-ordinal \
   -o ordinal.ome.tiff
 ```
 
@@ -301,21 +344,17 @@ for studying an acquisition's actual physical sampling or irregular plane positi
 
 ### Supported file conversions
 
-| Input | `--type` | Image representation |
+| Input | `--input-format` | Image representation |
 |---|---|---|
 | Plain TIFF or BigTIFF | `tiff` | YX, declared CYX or RGB |
-| Akoya QPTIFF | `qptiff` | Resolve the selected series as RGB or planar |
-| Akoya multiplex QPTIFF | `qptiff_mif` | Planar multiplex |
-| Akoya Fusion multiplex QPTIFF | `qptiff_fusion` | Planar multiplex |
-| Indica Labs/HALO mIF TIFF | `indica_mif` | Planar multiplex |
-| Akoya H&E QPTIFF | `qptiff_he` | RGB |
+| Akoya QPTIFF, including Fusion | `qptiff` | RGB or planar channels |
+| Indica Labs/HALO mIF TIFF | `indica` | Planar channels |
 | Hamamatsu slide or individual signal | `ndpi` | RGB or one scalar channel |
 | Hamamatsu image set | `ndpis` | Ordered scalar channels |
 | Aperio SVS | `svs` | RGB |
 | [Philips iSyntax](docs/isyntax.md) | `isyntax` | One RGB whole-slide image with native resolutions |
-| Leica SCN brightfield/H&E | `scn_he` | RGB |
-| Single-page RGB TIFF or BigTIFF | `tiff_rgb` | RGB |
-| OME-TIFF | `ome_tiff` | Scalar, multiplex, or RGB |
+| Leica SCN brightfield | `scn` | RGB |
+| OME-TIFF | `ome_tiff` | Scalar, multiplex, RGB, or explicitly interpreted labels |
 | ZEISS CZI | `czi` | Selected scene: scalar, multiplex, or RGB; regular Z/T stacks |
 | OME-Zarr | `ome_zarr` | Selected scalar, multiplex, RGB, or label image |
 
@@ -330,11 +369,11 @@ Ordinary `inspect` can describe metadata from layouts that `convert` does not su
 
 ### Convert a plain RGB TIFF
 
-Select `tiff_rgb` explicitly for one ordinary 8-bit RGB image, including a
-single-page JPEG-compressed BigTIFF exported by a scanner:
+For an ordinary tagged RGB TIFF or BigTIFF, require RGB and save a
+calibration report.
 
 ```bash
-omeify convert slide.tif --type tiff_rgb -o slide.ome.tiff \
+omeify convert slide.tif --require-image-type rgb -o slide.ome.tiff \
   --output-json slide.conversion.json
 ```
 
@@ -344,7 +383,7 @@ X and Y are handled independently. To override that calibration, supply both
 axes (the unit defaults to µm):
 
 ```bash
-omeify convert slide.tif --type tiff_rgb -o slide.ome.tiff \
+omeify convert slide.tif --require-image-type rgb -o slide.ome.tiff \
   --pixel-size-x 0.178364 --pixel-size-y 0.178364
 ```
 
@@ -354,10 +393,10 @@ does not infer pixel size from vendor `ImageDescription` text such as `MPP` or
 whether calibration came from those tags or an explicit override, and the
 effective pixel size in µm.
 
-This profile accepts one top-level TIFF page without SubIFDs, with three
-contiguous `uint8` samples and top-left orientation. Both tiled and stripped
-RGB storage, and JPEG-decoded YCbCr, use the shared regional reader. Output
-pyramids are rebuilt and RGB output retains the usual JPEG defaults; choose
+Use `--series` to select among independent top-level images. Linked reduced
+SubIFDs are checked as pyramid candidates. Tiled and stripped RGB storage,
+including JPEG-decoded YCbCr, use the shared regional reader. Omeify rebuilds
+output pyramids. RGB output uses JPEG by default. Choose
 `--compression Deflate` for lossless encoding of the decoded, color-managed
 pixels. See [generic TIFF limits and calibration](docs/reference.md#generic-rgb-tiff).
 
@@ -434,7 +473,7 @@ omeify extract-rgb multiplex.ome.tiff -o recovered.he.ome.tiff \
 JPEG is opt-in and changes decoded samples; Deflate remains the default.
 The output retains pixel calibration, and the versioned operation report records
 the chosen channels, bit-depth mapping and background policy, with JPEG settings
-in the nested writer report. Other formats can be selected using `--type` and
+in the nested writer report. Other formats can be selected using `--input-format` and
 `--output-format`; OME-Zarr remains lossless. This is a transforming operation,
 **not** `convert`.
 
@@ -462,7 +501,7 @@ Pyramids are rebuilt. The operation does not register or align images.
 ```bash
 # Input must contain supported floating-point pixels.
 omeify mutate float-image.ome.tif -o compact.ome.tif \
-  --type ome_tiff --dtype uint16 --range-mode auto \
+  --dtype uint16 --range-mode auto \
   --no-overwrite --output-json compact.mutation.json
 ```
 
@@ -732,7 +771,7 @@ normalization, object measurements, or scientific quality assessment.
 
 For deeper details:
 
-- [Command-line and Python reference][reference]: source profiles, mutations,
+- [Command-line and Python reference][reference]: input formats, mutations,
   storage options, and complete parameter descriptions.
 - [OME-Zarr guide](docs/ome_zarr.md): versions, selected planes, remote reads,
   geometry, and compatibility limits.

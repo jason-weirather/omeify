@@ -7,13 +7,13 @@ image and records the exported coordinates and channel mapping.
 
 ## OME-Zarr crop products (0.22)
 
-The same crop command accepts `--type ome_zarr` and the Zarr source selectors.
+The same crop command accepts `--input-format ome_zarr` and the Zarr source selectors.
 `--output-format ome_zarr` writes an ordered image collection at a **new directory**.
 `--shatter by_index|by_name` retains the existing grouping rules, using `.ome.zarr`
 instead of a TIFF suffix. Names and crop provenance are intentional retained
 metadata; `by_index` does not remove names from metadata. Known physical origins
 are shifted with the crop. See [OME-Zarr](ome_zarr.md) for complete examples and
-new-directory publication restrictions. Current crop report: `omeify.crop/6`;
+new-directory publication restrictions. Current crop report: `omeify.crop/7`;
 embedded provenance: `omeify.crop_provenance/3`. Both include the
 selected source Z/T plane (`source_z`, `source_t`) and the requested Zarr group
 (`source_group`, null for TIFF) so a cropped plane is traceable to its source.
@@ -36,7 +36,8 @@ may be color-managed to sRGB. Irregular, actually masked RGB TIFF output default
 Deflate** to avoid JPEG edge bleeding; exact integer-edged rectangles retain
 the regular JPEG default. An explicit `--compression JPEG` remains lossy.
 
-`--type` defaults to `auto`. Supported vendor profiles match `convert`, including
+`--input-format` defaults to `auto`. Use `--require-image-type rgb` when a
+crop must come from an RGB source. Supported formats match `convert`, including
 [Philips iSyntax](isyntax.md). `--series` defaults to zero. All channels of the selected series are
 exported unless a channel selection is supplied. For TIFF destinations, scalar/label output retains lossless LZW /
 1024-pixel tiles; ordinary unmasked RGB output retains JPEG quality 90 /
@@ -46,9 +47,10 @@ explicit codec choices always win. Zarr destinations default to lossless Zstd an
 
 Physical pixel calibration is preserved and remains required for export.
 `--pixel-size-x`, `--pixel-size-y`, and optionally `--pixel-size-unit` supply an
-explicit override. Declare a categorical OME series with `--labels` so the
-writer uses lossless storage and nearest-neighbor pyramids. Labels are not
-renumbered. Storage, workers, and verbosity options appear in `crop --help`.
+explicit override. Use `--image-type label` to interpret a suitable OME
+integer raster as categorical labels. The writer preserves label IDs with
+lossless storage and nearest-neighbor pyramids. Storage, workers and
+verbosity options appear in `crop --help`.
 
 
 ### Select and rename channels while cropping
@@ -91,7 +93,7 @@ shattered product, including OME-Zarr output.
 The report's ordered `channel_mapping` and each output's embedded crop provenance
 record `source_index`, `source_name`, `output_index`, and `output_name`. These
 records include default all-channel exports too. The new crop report contract is
-`omeify.crop/6` and embedded provenance is `omeify.crop_provenance/3`; prior
+`omeify.crop/7` and embedded provenance is `omeify.crop_provenance/3`; prior
 report versions are not silently rewritten. The source names in this record
 are deliberate retained metadata and must be reviewed before sharing.
 
@@ -143,8 +145,9 @@ Shape masking and padding are performed **lazily per writer-requested block**.
 Whole-slide masks and intermediate TIFFs are never materialized. Every output
 includes the mask policy, padding, fill value, and a SHA-256 digest of its
 canonical validated polygon coordinates; retain the original GeoJSON for full
-polygon reconstruction. `omeify.crop/6` and `omeify.crop_provenance/3` are the new
-report versions; older versions are not silently accepted or reinterpreted.
+polygon reconstruction. The `omeify.crop/7` report also records the resolved
+`input_format` and source `image_type`. Embedded crop provenance remains
+`omeify.crop_provenance/3`.
 
 ## Crop GeoJSON
 
@@ -160,7 +163,7 @@ many ROIs go into that one file. No extension, index, or other suffix is added. 
 Crop prints a short completion line by default; progress goes to stderr.
 Use `--output-json FILE` to save its full report, `--output-json -` for JSON-only
 stdout, or `-vvv` for the diagnostic report. [Current report contracts](reports.md)
-use crop report `omeify.crop/6` and embedded provenance `omeify.crop_provenance/3`.
+use crop report `omeify.crop/7` and embedded provenance `omeify.crop_provenance/3`.
 
 Supported inputs are a Feature, FeatureCollection, bare Polygon/MultiPolygon,
 polygon GeometryCollection, or a Feature array. `--geojson -` reads stdin.
@@ -283,7 +286,7 @@ Positional calls still work, but without shatter they write the exact requested
 path. Change bare prefixes to complete filenames for combined output. At the
 0.20 change, crop reports and embedded provenance both used `omeify.crop/2`; the report gained `output_path` and `shatter` instead of
 `naming`, and each region gained `output_name`. This checkout's current identifiers
-are `omeify.crop/6` and `omeify.crop_provenance/3`, including explicit
+are `omeify.crop/7` and `omeify.crop_provenance/3`, including explicit
 source-to-output channel mappings.
 No image, geometry, or previously written file is modified by upgrading.
 

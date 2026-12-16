@@ -30,7 +30,7 @@ def _example(path, profile, pixels):
         fixture(path, data=pixels, levels=1)
     else:
         with tifffile.TiffWriter(path, ome=profile == "ome_tiff") as writer:
-            qpi = profile.startswith("qptiff")
+            qpi = profile == "qptiff"
             for i, page in enumerate(pixels if qpi and not rgb else [pixels]):
                 description = None
                 if qpi:
@@ -52,7 +52,7 @@ def _example(path, profile, pixels):
 
 @pytest.mark.parametrize(("profile", "rgb"), [
     ("czi", True), ("czi", False), ("ndpi", True), ("ndpis", False),
-    ("svs", True), ("qptiff_he", True), ("qptiff_mif", False),
+    ("svs", True), ("qptiff", True), ("qptiff", False),
     ("ome_tiff", True), ("ome_tiff", False), ("ome_zarr", False), ("tiff", True),
 ])
 def test_one_consumer_across_formats(tmp_path, profile, rgb):
@@ -62,12 +62,13 @@ def test_one_consumer_across_formats(tmp_path, profile, rgb):
     source = omeify.describe_source(path)
     info = source.images[0]
     assert not source.unavailable
-    assert info.input_type == profile
+    assert info.input_format == profile
     assert info.image_type == ("rgb" if rgb else "multichannel")
     assert len(info.channel_names) == (1 if rgb else 3)
     assert info.axes == ("YXS" if rgb else "CYX")
     expected = pixels[2:9, 3:15] if rgb else pixels[:, 2:9, 3:15]
     with omeify.open_image(path) as image, omeify.open_dataset(path) as dataset:
+        assert image.input_format == dataset.input_format == info.input_format
         assert image.cache_info() is not None
         assert source.backing_paths == image.backing_paths
         with dataset.plane() as plane:
@@ -87,7 +88,9 @@ def test_one_consumer_across_formats(tmp_path, profile, rgb):
         "--pyramid-levels", "0", "--tile-size", "16", "--output-json", "-",
     ])
     assert cli.exit_code == 0, cli.output
-    assert json.loads(cli.stdout)["options"]["input_type"] == profile
+    report = json.loads(cli.stdout)
+    assert report["options"]["input_format"] == profile
+    assert report["input_file"]["image_type"] == info.image_type
     with omeify.open_image(output) as reread:
         assert reread.image_type == info.image_type
         assert reread.channel_names == info.channel_names
@@ -152,7 +155,7 @@ def test_plain_channels_crop_extract_and_mutation(tmp_path):
     report = omeify.extract_rgb(
         path, rgb, red=2, green=1, blue=0, tile_size=16, pyramid_levels=0,
     )
-    assert report["input_type"] == "tiff"
+    assert report["input_format"] == "tiff"
     with omeify.open_image(rgb) as image:
         np.testing.assert_array_equal(image.asarray(), pixels[::-1].transpose(1, 2, 0))
 
@@ -166,4 +169,4 @@ def test_plain_channels_crop_extract_and_mutation(tmp_path):
         path, tmp_path / "reduced.ome.tif", float32_mantissa_bits=12, tile_size=16,
         pyramid_levels=0,
     )
-    assert report["options"]["input_type"] == "tiff"
+    assert report["options"]["input_format"] == "tiff"

@@ -33,6 +33,7 @@ class TiffDatasetSource(DatasetSourceBase):
         super().__init__()
         self.dataset_levels: tuple[DatasetLevel, ...] = ()
         self._source = source
+        self._input_format = source._input_format
         self._read_lock = source._read_lock
         self.focus_offsets_nm: tuple[int, ...] | None = None
 

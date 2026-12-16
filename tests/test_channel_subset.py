@@ -53,7 +53,7 @@ def _writer_spy(monkeypatch, module):
 def test_convert_reorders_and_renames_full_2d_channels(tmp_path, monkeypatch):
     source, pixels = _source(tmp_path)
     calls = _writer_spy(monkeypatch, "conversion")
-    report = convert(source, tmp_path / "out.ome.tif", input_type="ome_tiff",
+    report = convert(source, tmp_path / "out.ome.tif", input_format="ome_tiff",
                      channels=[("CD8", "Cytotoxic"), 0, 2], compression="Uncompressed")
     assert calls[0]["names"] == ("Cytotoxic", "DAPI", "CD8")
     np.testing.assert_array_equal(calls[0]["pixels"], pixels[[2, 0, 2]])
@@ -65,7 +65,7 @@ def test_convert_reorders_and_renames_full_2d_channels(tmp_path, monkeypatch):
 def test_mutation_only_scans_and_mutates_selected_channels(tmp_path, monkeypatch):
     source, pixels = _source(tmp_path, floating=True)
     calls = _writer_spy(monkeypatch, "mutation")
-    report = mutate(source, tmp_path / "out.ome.tif", input_type="ome_tiff",
+    report = mutate(source, tmp_path / "out.ome.tif", input_format="ome_tiff",
                     channels=[("CD8", "Last"), 0], dtype="uint16",
                     range_mode="preserve", compression="Uncompressed")
     assert calls[0]["names"] == ("Last", "DAPI")
@@ -78,7 +78,7 @@ def test_mutation_only_scans_and_mutates_selected_channels(tmp_path, monkeypatch
 def test_2d_legacy_path_without_selectors_keeps_original_channels(tmp_path, monkeypatch):
     source, pixels = _source(tmp_path)
     calls = _writer_spy(monkeypatch, "conversion")
-    report = convert(source, tmp_path / "out.ome.tif", input_type="ome_tiff",
+    report = convert(source, tmp_path / "out.ome.tif", input_format="ome_tiff",
                      compression="Uncompressed")
     assert calls[0]["names"] == ("DAPI", "CD3", "CD8")
     np.testing.assert_array_equal(calls[0]["pixels"], pixels)
@@ -110,7 +110,7 @@ def test_cli_mixed_channel_order_and_numeric_name(tmp_path, monkeypatch, command
         calls.append(kw)
         return {"schema": "mock"}
     monkeypatch.setattr(f"omeify.cli.{command}", fake)
-    args = [command, str(path), "-o", str(tmp_path / "out.ome.tif"), "--type", "ome_tiff",
+    args = [command, str(path), "-o", str(tmp_path / "out.ome.tif"), "--input-format", "ome_tiff",
             "--channel", "3", "--named-channel", "New", "name:0",
             "--channel", "index:1", "--named-channel", "END", "DAPI"]
     if command == "mutate":
@@ -125,7 +125,7 @@ def test_cli_named_channel_conflicts_with_json_even_when_empty(tmp_path, command
     path, _ = _source(tmp_path, floating=command == "mutate")
     renames = tmp_path / "renames.json"
     renames.write_text("{}")
-    args = [command, str(path), "-o", str(tmp_path / "out.ome.tif"), "--type", "ome_tiff",
+    args = [command, str(path), "-o", str(tmp_path / "out.ome.tif"), "--input-format", "ome_tiff",
             "--named-channel", "A", "DAPI", "--rename-channels-json", str(renames),
             "--rename-channels-by", "index"]
     if command == "mutate":
@@ -161,7 +161,7 @@ def test_whole_stack_channel_projection_precedes_mutation(tmp_path, monkeypatch,
     monkeypatch.setattr("omeify.dataset_workflow.complete_report", lambda r, s: r)
     with dataset:
         result = process_dataset(source, tmp_path / "out.ome.tif", opened_dataset=dataset,
-            operation=operation, input_type="ome_tiff", output_format="ome_tiff",
+            operation=operation, input_format="ome_tiff", output_format="ome_tiff",
             channels=[("C", "M3"), 0], **(
                 {"dtype": "uint16", "range_mode": "preserve"} if operation == "mutate" else {}))
     names, pixels = calls[0]
@@ -197,7 +197,7 @@ def test_public_api_forwards_channel_projection_to_real_tiff_stack(
     monkeypatch.setattr("omeify.dataset_workflow.image_writer", lambda *a, **kw: Writer())
     monkeypatch.setattr("omeify.dataset_workflow.complete_report", lambda r, s: r)
     function = convert if operation == "convert" else mutate
-    report = function(source, tmp_path / "out.ome.tif", input_type="ome_tiff",
+    report = function(source, tmp_path / "out.ome.tif", input_format="ome_tiff",
         channels=[2, 0], **({"dtype": "uint16", "range_mode": "preserve"}
                             if operation == "mutate" else {}))
     expected = original[1, [2, 0], 2]
@@ -214,7 +214,7 @@ def test_report_schema_accepts_channel_mapping_for_tiff_zarr_and_dataset():
 
     mapping = [{"source_index": 2, "source_name": "CD8",
                 "output_index": 0, "output_name": "CD8a"}]
-    shared = {"metadata_minimization": True, "input_type": "ome_tiff", "series": 0,
+    shared = {"metadata_minimization": True, "input_format": "ome_tiff", "series": 0,
               "rename_channels": {}, "rename_channels_by": None,
               "channel_name_field": None, "pixel_size_override": None,
               "float32_mantissa_bits": None, "max_workers": 1,
@@ -235,5 +235,6 @@ def test_report_schema_accepts_channel_mapping_for_tiff_zarr_and_dataset():
         validate(zarr)
     input_schema = load_schema("dataset_operation_report.schema.json")["properties"]["input"]
     Draft202012Validator(input_schema, registry=_registry()).validate({
-        "path": "synthetic.ome.tif", "format": "ome_tiff", "series": 0,
+        "path": "synthetic.ome.tif", "input_format": "ome_tiff", "series": 0,
+        "image_type": "multichannel",
         "group": "", "z_range": [0, 2], "t_range": [0, 3], "channel_mapping": mapping})

@@ -6,11 +6,11 @@ from pathlib import Path
 import tifffile
 
 from ._tiff_sources.base import TiffSource
-from ._tiff_sources.rgb import _resolution_unit_value
+from ._tiff_sources.rgb import _resolution_tags, _resolution_unit_value
 from .base import MultichannelImage
 from .file_image import FileImage
 from .image_metadata import ImageMetadata
-from .pixel_size import consistent_tiff_resolution_pixel_size
+from .pixel_size import consistent_tiff_resolution_pixel_size, pixel_size_from_tiff_resolution
 from .read_cache import DEFAULT_CACHE_BYTES
 
 
@@ -41,6 +41,8 @@ def _declared_series(tiff: tifffile.TiffFile) -> list[tifffile.TiffPageSeries] |
 
 
 class _PlainTiffSource(TiffSource):
+    _input_format = "tiff"
+
     def _load_file(self, tiff: tifffile.TiffFile) -> None:
         declared = _declared_series(tiff)
         if declared is None:
@@ -96,9 +98,26 @@ class PlainTiffReader(FileImage, MultichannelImage):
     CYX series groups scalar pages as channels. Missing calibration stays unknown.
     """
 
-    input_type_description = "Plain TIFF"
+    input_format_description = "Plain TIFF"
 
     def __init__(
         self, path: str | Path, *, series: int = 0, cache_bytes: int = DEFAULT_CACHE_BYTES,
     ) -> None:
         super().__init__(_PlainTiffSource(path, series=series, cache_bytes=cache_bytes))
+
+    @property
+    def tiff_resolution_tags(self) -> dict[str, object]:
+        """Raw numeric evidence for the selected image's full-resolution calibration.
+
+        A CYX image can inherit calibration from a later plane. Use the first
+        usable declaration, or show the first page's tags if none was usable.
+        """
+        self._ensure_open()
+        pages = self._file_source.native_levels[0].pages
+        if self.pixel_size is not None and len(pages) > 1:
+            for plane in pages:
+                page = plane.aspage()
+                if (_resolution_unit_value(page) is not None
+                        and pixel_size_from_tiff_resolution(page) is not None):
+                    return _resolution_tags(page)
+        return _resolution_tags(pages[0].aspage())

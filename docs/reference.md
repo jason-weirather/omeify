@@ -68,19 +68,19 @@ The TIFF-specific storage reference below continues to apply to TIFF output only
 
 ## Supported inputs
 
-Input defaults to `auto`. The [resolution guide](image_sources.md#opening-a-file)
-covers `open_image`, `open_dataset`, `describe_source`, and the `qptiff`
-family selector. To see a source's resolved profiles and logical geometry run
-`omeify inspect input.tif --images`. Add `--json` for the unified report.
+Omeify detects the input format by default. Use `--input-format` or
+`input_format=` to select a reader family explicitly. A single family
+can support several pixel layouts. The [image guide](image_sources.md#how-omeify-resolves-input)
+explains format detection, interpretation overrides and image type checks.
+Use `omeify inspect input.tif --images --json` for the unified report.
 
 ### Planar multiplex images
 
-| Input profile | `--type` | TIFF output layout | Default TIFF compression |
+| Input | `--input-format` | TIFF output layout | Default TIFF compression |
 |---|---|---|---|
 | Plain TIFF or BigTIFF | `tiff` | `YX` or declared `CYX` | LZW |
-| Akoya mIF QPTIFF | `qptiff_mif` | `CYX` planar | LZW |
-| Akoya Fusion multiplex QPTIFF | `qptiff_fusion` | `CYX` planar | LZW |
-| Indica Labs/HALO mIF TIFF | `indica_mif` | `CYX` planar | LZW |
+| Akoya planar QPTIFF, including Fusion | `qptiff` | `CYX` planar | LZW |
+| Indica Labs/HALO mIF TIFF | `indica` | `CYX` planar | LZW |
 | Hamamatsu fluorescence | `ndpi` or `ndpis` | `CYX` planar, uint8 or uint16 | LZW |
 | Planar OME-TIFF | `ome_tiff` | `CYX` or `YX` | LZW |
 | CZI scalar/multichannel scene | `czi` | `CYX` or `YX`; `TCZYX` or `TZYX` stack | LZW |
@@ -91,15 +91,14 @@ Planar output uses one grayscale top-level IFD per physical plane,
 
 ### Brightfield RGB images
 
-| Input profile | `--type` | TIFF output layout | Default TIFF compression |
+| Input | `--input-format` | TIFF output layout | Default TIFF compression |
 |---|---|---|---|
 | Plain TIFF or BigTIFF | `tiff` | `YXS` interleaved RGB | JPEG |
-| Akoya H&E QPTIFF | `qptiff_he` | `YXS` interleaved RGB | JPEG |
+| Akoya RGB QPTIFF | `qptiff` | `YXS` interleaved RGB | JPEG |
 | Hamamatsu brightfield | `ndpi` | `YXS` interleaved RGB | JPEG |
 | Aperio SVS | `svs` | `YXS` interleaved RGB | JPEG |
 | [Philips iSyntax](isyntax.md) | `isyntax` | `YXS` interleaved RGB | JPEG |
-| Leica SCN brightfield/H&E | `scn_he` | `YXS` interleaved RGB | JPEG |
-| Single-page RGB TIFF or BigTIFF | `tiff_rgb` | `YXS` interleaved RGB | JPEG |
+| Leica SCN brightfield | `scn` | `YXS` interleaved RGB | JPEG |
 | Interleaved RGB OME-TIFF | `ome_tiff` | `YXS` interleaved RGB | JPEG |
 | CZI uint8 RGB scene | `czi` | `YXS` interleaved RGB; `TZYXS` stack | JPEG |
 
@@ -107,7 +106,7 @@ RGB output is restricted to interleaved `uint8` data with three contiguous sampl
 uses `SizeC=3`, one logical `Channel` with `SamplesPerPixel=3`, `Interleaved=true`, and one physical
 TIFF plane.
 
-OME-Zarr uses `--type ome_zarr` with the same image API, plus explicit `group`,
+OME-Zarr uses `--input-format ome_zarr` with the same image API, plus explicit `group`,
 Z and T selectors. Its output is not TIFF plane storage and uses the
 [Zarr profile](ome_zarr.md#canonical-output-profile). The `component` input profile
 and `AkoyaComponentTiffReader` are retired without a compatibility alias.
@@ -125,32 +124,30 @@ defines scene numbering, calibration, missing-region handling, native RGB dtype
 limits, and unsupported acquisitions.
 
 Akoya QPTIFF names come only from direct `Name`/`Biomarker` fields in the
-recognized QPI description, with the namespace of that description. The mIF
-profile uses `Name`; Fusion keeps its explicit `auto|name|biomarker` policy.
+recognized QPI description, with the namespace of that description. For
+scalar channels the default `auto` policy prefers `Biomarker`, then `Name`,
+then a generated label. Use `--channel-name-field name` or
+`--channel-name-field biomarker` to require a particular field.
 Unrelated descendant/extension fields are never searched for names. Duplicate
 or structured scalar declarations fail instead of selecting the first value.
-Missing permitted names use generated channel labels under the chosen policy.
 
 ### Generic RGB TIFF
 
-`--type tiff_rgb` / `TiffRGBReader` reads exactly one two-dimensional RGB page
-from a classic TIFF or BigTIFF. The source must have one top-level IFD, no
-SubIFDs, three contiguous `uint8` samples, no alpha/extra samples, and
-`Orientation=TOPLEFT` (or an absent orientation tag, whose standard default is
-top-left). Only `--series 0` applies. Multi-image files, stacks, volumetric pages,
-planar color samples, and rotated/flipped orientation declarations are rejected.
+For RGB conversion from classic TIFF and BigTIFF, the supported layout
+has three contiguous `uint8` samples, no alpha/extra samples, and
+`Orientation=TOPLEFT` (or an absent orientation tag, whose standard default
+is top-left). Photometric RGB and JPEG-compressed YCbCr are supported.
+The shared TIFF decoder converts JPEG YCbCr to RGB once. Raw/Deflate
+YCbCr and other color spaces are rejected.
 
-Photometric RGB and JPEG-compressed YCbCr are supported. The shared TIFF decoder
-converts JPEG YCbCr to RGB once; raw/Deflate YCbCr and other color spaces are
-rejected. Reading uses the same regional tile/strip decoder and bounded cache
-as the other TIFF readers. ICC color management and canonical sRGB output use
-the existing writer. No new whole-image decode or alternate writer is involved.
+Select an independent top-level image with `--series`. Omeify checks linked
+reduced SubIFDs for usable pyramid levels. The same reader supports scalar
+and declared planar intensity images. `--require-image-type rgb` checks
+the selected image and leaves its channel identity as a single logical
+`RGB` channel. The image may have any stain.
 
-The physical raster comes directly from TIFF page tags. Free-text vendor
-descriptions, shaped-JSON metadata, and filename suffixes do not select or
-reinterpret the image. Channel identity is the single logical channel `RGB`;
-this does not declare an H&E stain. Use a dedicated source profile when its
-metadata is needed to interpret series, channels, or spatial relationships.
+For applications that specifically require a single top-level page without
+SubIFDs, `omeify.io.TiffRGBReader` retains that stricter structural check.
 
 Calibration comes from both positive, finite `XResolution` and `YResolution`
 values with an explicitly present physical `ResolutionUnit`:
@@ -170,10 +167,10 @@ vendor-description values.
 
 ```bash
 # Read calibration from standard TIFF tags.
-omeify convert slide.tif --type tiff_rgb -o slide.ome.tiff
+omeify convert slide.tif --require-image-type rgb -o slide.ome.tiff
 
 # Override both axes; these values default to µm per pixel.
-omeify convert slide.tif --type tiff_rgb -o slide.ome.tiff \
+omeify convert slide.tif --require-image-type rgb -o slide.ome.tiff \
   --pixel-size-x 0.178364 --pixel-size-y 0.178364 \
   --output-json slide.conversion.json
 ```
@@ -185,7 +182,7 @@ resolution tags, and rebuilds the pyramid without resampling the base raster
 merely to change units. The optional conversion report's
 `input_file.calibration` records source selection, original numeric TIFF tags,
 and effective µm pixel sizes; see [calibration provenance](reports.md#generic-rgb-tiff-calibration).
-The same input profile can use `--output-format ome_zarr`.
+The same input can use `--output-format ome_zarr`.
 
 ### Reading legacy OME-TIFF SubIFD pyramids
 
@@ -252,7 +249,6 @@ When no usable calibration remains, provide an explicit override:
 
 ```bash
 omeify convert uncalibrated.ome.tif --output calibrated.ome.tif \
-  --type ome_tiff \
   --pixel-size-x 0.5068 \
   --pixel-size-y 0.5068 \
   --pixel-size-unit µm
@@ -281,11 +277,22 @@ storage with the float32 exponent range; it is not a 20-bit acquisition or a 20-
 
 ### Pyramid policy
 
-Source pyramids are ignored. Every reduced level is rebuilt from the preceding level using one of
-two explicit policies:
+The writer rebuilds each reduced level from the preceding level.
+When `--downsample` is omitted, `convert` chooses the reduction from the
+resolved image type.
 
-- `mean`: deterministic local 2x mean downsampling with nearest-even integer rounding
-- `nearest`: nearest-neighbor sampling, required for label images
+- RGB and intensity images default to `mean`, a deterministic local 2×
+  mean with nearest-even integer rounding. You can also choose `nearest`.
+- Categorical labels use `nearest` to preserve label IDs. Explicit
+  `--downsample mean` fails on labels because averaging can invent IDs.
+
+For a known integer OME-TIFF mask, declare the categorical interpretation
+with `--image-type label`. Use `--require-image-type label` alone to
+validate an already identified label image.
+
+```bash
+omeify convert objects.ome.tif -o labels.ome.tif --image-type label
+```
 
 Automatic pyramid construction continues until the image fits within one output tile. Use
 `--pyramid-levels` or the corresponding writer argument to request an exact number of reduced
@@ -465,15 +472,15 @@ source-metadata retention, not deidentification.
 file through `--output FILE` or `-o FILE`:
 
 ```bash
-omeify convert input.ome.tif -o output.ome.tif --type ome_tiff
-omeify mutate input.ome.tif -o output.ome.tif --type ome_tiff --dtype uint16
+omeify convert input.ome.tif -o output.ome.tif
+omeify mutate input.ome.tif -o output.ome.tif --dtype uint16
 ```
 
 The former positional destination is no longer accepted. Omitting the output
 option is a usage error before image processing begins; `--output-json` cannot
 substitute for it. That option remains an optional report destination, separate
 from the image product. `inspect` retains its optional `--output` / `-o` report file
-and defaults to stdout. Python `convert()` and `mutate()` signatures are unchanged.
+and defaults to stdout.
 
 Image-writing commands now default to a short completion line. `-v` enables compact
 progress (tqdm on a terminal), `-vv` line-oriented diagnostics, and `-vvv` a full
@@ -488,7 +495,7 @@ Akoya mIF QPTIFF:
 
 ```bash
 omeify convert input.qptiff --output output.ome.tif \
-  --type qptiff_mif \
+  --require-image-type multichannel --channel-name-field name \
   --compression LZW \
   --tile-size 1024 \
   --downsample mean
@@ -498,7 +505,7 @@ Akoya Fusion multiplex QPTIFF, preferring `Biomarker` and falling back to `Name`
 
 ```bash
 omeify convert fusion.qptiff --output fusion.ome.tif \
-  --type qptiff_fusion \
+  --input-format qptiff \
   --channel-name-field auto
 ```
 
@@ -510,27 +517,26 @@ Indica Labs/HALO mIF TIFF:
 
 ```bash
 omeify convert halo-mif.tif --output halo-mif.ome.tif \
-  --type indica_mif
+  --input-format indica
 ```
 
-The Indica profile reads channel names and full-resolution IFD mappings from its `<indica>`
-ImageDescription. The source pyramid is not copied.
+The Indica reader uses the `<indica>` ImageDescription for channel names and
+full-resolution IFD mappings. The writer rebuilds the pyramid.
 
-Leica SCN brightfield, selecting the full-resolution 20x image rather than the 1.25x
-slide overview in a two-image file:
+Select the full-resolution 20× brightfield image at series 1 in a two-image
+Leica SCN file.
 
 ```bash
 omeify convert slide.scn --output slide-20x.ome.tif \
-  --type scn_he --series 1 --no-overwrite -v
+  --input-format scn --series 1 --no-overwrite -v
 ```
 
-`scn_he` is a distinct, conservatively scoped Leica profile. It requires Leica SCN
-XML, reads `<collection>/<image>` in document order, and follows each image's
-explicit `<dimension ifd=... r=...>` pyramid mapping. It accepts only a single
-8-bit RGB brightfield plane per resolution (Z=0, C=0); additional channels/Z
-planes, label IFDs, and fluorescence series are not silently converted. The `he` name identifies an
-RGB brightfield conversion profile, not proof of a particular stain. It does
-not stitch multiple tissue regions. The profile accepts JPEG YCbCr input only
+The `scn` reader requires Leica SCN XML. It reads `<collection>/<image>` in
+document order and follows the explicit `<dimension ifd=... r=...>` pyramid
+mapping for each image. It accepts only a single
+8-bit RGB brightfield plane per resolution (Z=0, C=0). Additional channels/Z
+planes, label IFDs and fluorescence series are unsupported. Each tissue region
+remains separate. The reader accepts JPEG YCbCr input only
 through TIFF's JPEG-to-RGB decoder, without a second color conversion or ICC
 transform. Source 4:4:4 JPEG does **not** override Omeify's ordinary 4:2:2 JPEG
 output default. TIFF output remains quality 90, 4:2:2, 512-pixel tiles, with
@@ -543,7 +549,6 @@ Aperio SVS with an explicit JPEG policy:
 
 ```bash
 omeify convert slide.svs --output slide.ome.tif \
-  --type svs \
   --jpeg-quality 92 \
   --jpeg-subsampling 444
 ```
@@ -569,9 +574,9 @@ name or a zero-based index; `name:0` selects a literal numeric channel name.
 Selectors refer to original source channels before any JSON renaming.
 
 ```bash
-omeify convert source.ome.tiff -o selected.ome.tiff --type ome_tiff \
+omeify convert source.ome.tiff -o selected.ome.tiff \
   --channel DAPI --named-channel CD8a CD8 --channel 3
-omeify mutate float.ome.tiff -o compact.ome.tiff --type ome_tiff \
+omeify mutate float.ome.tiff -o compact.ome.tiff \
   --dtype uint16 --channel CD8 --channel DAPI
 ```
 
@@ -607,7 +612,6 @@ Name mode interprets JSON keys as normalized source channel names:
 
 ```bash
 omeify convert input.ome.tif --output output.ome.tif \
-  --type ome_tiff \
   --rename-channels-json renames.json \
   --rename-channels-by name
 ```
@@ -624,7 +628,6 @@ Index mode interprets JSON keys as zero-based integer strings:
 
 ```bash
 omeify convert input.ome.tif --output output.ome.tif \
-  --type ome_tiff \
   --rename-channels-json renames.json \
   --rename-channels-by index
 ```
@@ -636,7 +639,11 @@ Common conversion options:
 
 ```text
 -o, --output PATH          Required TIFF file or NEW Zarr directory
+--input-format FORMAT      auto (default) or an explicit input format
 --output-format FORMAT     ome_tiff (default) or ome_zarr
+--image-type TYPE          Interpret compatible data as rgb, multichannel or label
+--require-image-type TYPE  Check that the resolved input has this type
+--channel-name-field KEY   Scalar QPTIFF naming policy (auto, name, biomarker)
 --series N                 Declared source image/series; default 0
 --channel NAME|INDEX       Repeatable channel selection in output order
 --named-channel NEW SRC    Select and rename one channel in output order
@@ -651,7 +658,7 @@ Common conversion options:
 --jpeg-subsampling MODE    444, 422, 420, or 411; default 422
 --tile-size N              TIFF: 512 RGB / 1024 scalar; Zarr: 512
 --pyramid-levels N         Exact reduced-level count; automatic when omitted
---downsample METHOD        mean or nearest
+--downsample METHOD        Defaults to nearest for labels and mean otherwise
 --cache-directory PATH     TIFF compatibility directory (no raster scratch)
 --workers N                Writer workers (backend-specific encoding/concurrency)
 --omit-uuid                TIFF-only omission of optional OME root UUID
@@ -724,7 +731,7 @@ full-resolution channel, and reports the anticipated quantization loss:
 
 ```bash
 omeify mutate halo-float.tif --output compact.ome.tif \
-  --type indica_mif \
+  --input-format indica \
   --dtype uint16 \
   --range-mode auto \
   --output-json compact.mutation.json
@@ -736,7 +743,6 @@ processed Akoya PhenoImager HT data is 11 retained fraction bits:
 
 ```bash
 omeify mutate halo-float.ome.tif --output halo-float-compact.ome.tif \
-  --type ome_tiff \
   --float32-mantissa-bits 11 \
   --compression LZW \
   --output-json halo-float-compact.mutation.json
@@ -818,7 +824,7 @@ sources are zero-based indices; all other unprefixed sources are exact names.
 Use `name:0` or `index:0` to force interpretation. Omit both flags to keep all
 channels, even when using the separate rename JSON mapping. Output channel names
 and original source indices/names are recorded in the crop report and embedded
-provenance (`omeify.crop/6`, `omeify.crop_provenance/3`).
+provenance (`omeify.crop/7`, `omeify.crop_provenance/3`).
 
 GeoJSON polygons now mask **pixels outside their exact shape**, including
 holes and MultiPolygon gaps, inside the required rectangular OME raster.
@@ -859,9 +865,10 @@ omeify extract-rgb mixed.ome.tiff -o recovered.ome.tiff --background white
 Channel names are exact and case-sensitive; `--red`, `--green`, and `--blue`
 accept source names, plain zero-based numeric indices, or `name:0` for a
 literally numeric name. Indices must identify distinct scalar channels.
-Supported inputs are planar OME-TIFF, OME-Zarr, Akoya mIF/Fusion and Indica
-mIF. The source must have uint8 or uint16 scalar samples. Source data must
-remain registered; this command performs no alignment or color calibration.
+Use a `multichannel` source with at least three uint8 or uint16 scalar
+channels, for example a planar OME-TIFF, CZI, QPTIFF or NDPIS set. Source
+channels must already be registered. The command performs no alignment
+or color calibration.
 
 `--encoding auto` selects `high-byte` for uint16, and `native` for uint8.
 `high-byte` is `value >> 8`, an exact inverse of either x256 or x257
@@ -895,7 +902,7 @@ Use `--pyramid-levels 0` to disable pyramids. For OME-Zarr, the image uses
 canonical NGFF 0.5, lossless Zstd and a new store directory. JPEG is not
 supported for Zarr; explicit TIFF JPEG options with Zarr output are rejected.
 `-v` controls progress, and `--output-json FILE|-` exports the validated
-`omeify.extract_rgb/1` report including the nested writer verification and
+`omeify.extract_rgb/2` report including the nested writer verification and
 resolved JPEG settings. Source/report output-path safety remains unchanged.
 
 Python API:
@@ -1083,12 +1090,15 @@ from omeify import convert
 report = convert(
     "input.qptiff",
     "output.ome.tif",
-    input_type="qptiff_mif",
+    require_image_type="multichannel",
+    channel_name_field="name",
     rename_channels={"FITC": "PanCK"},
     rename_channels_by="name",
     compression="LZW",
     tile_size=1024,
 )
+print(report["options"]["input_format"])   # qptiff
+print(report["input_file"]["image_type"])  # multichannel
 ```
 
 Python index mappings use integer keys:
@@ -1097,7 +1107,7 @@ Python index mappings use integer keys:
 report = convert(
     "fusion.qptiff",
     "fusion.ome.tif",
-    input_type="qptiff_fusion",
+    input_format="qptiff",
     channel_name_field="auto",
     rename_channels={0: "DNA"},
     rename_channels_by="index",
@@ -1117,7 +1127,7 @@ from omeify import mutate
 report = mutate(
     "source.ome.tif",
     "compact.ome.tif",
-    input_type="ome_tiff",
+    input_format="ome_tiff",
     dtype="uint16",
     range_mode="auto",
 )
@@ -1132,7 +1142,7 @@ Float32 precision mutation:
 report = mutate(
     "source.ome.tif",
     "compact-float.ome.tif",
-    input_type="ome_tiff",
+    input_format="ome_tiff",
     float32_mantissa_bits=11,
     compression="LZW",
 )
@@ -1216,10 +1226,14 @@ retains the source pyramid. `image.transform` is an immutable
 
 ### Readers and lazy channels
 
-Start with `omeify.open_image(path)` in a context manager. Use
+Start with `omeify.open_image(path)` in a context manager. Pass
+`require_image_type="rgb"` if your application needs RGB from any supported
+file format. Read `image.input_format` and `image.image_type` to see the
+resolved format and interpretation. Use
 `image.best_level(pixel_size=target)` for [physical resolution selection](image_sources.md#choose-a-physical-resolution).
 For explicit format constructors import from `omeify.io` as of 0.28.
-The available classes include `PlainTiffReader`,
+Use `omeify.io.QPTiffReader` for a QPTIFF series of either pixel layout.
+The available classes include `PlainTiffReader`, `QPTiffReader`,
 `AkoyaMIFQPTiffReader`, `AkoyaFusionQPTiffReader`, `AkoyaHEQPTiffReader`,
 `AperioSVSReader`, `NDPIReader`, `NDPISReader`, `CZIReader`, `IsyntaxReader`,
 `LeicaSCNHEReader`, `IndicaMIFTiffReader`, `TiffRGBReader`,
@@ -1233,7 +1247,7 @@ logical RGB channels and level calibration. `reader.series_name` and
 `reader.series_names` follow TIFF-series order or Zarr's declared image order;
 `native_axes` and `native_shape` describe source storage. `reader.inspect()` supplies
 backend-specific diagnostics, including Zarr's bounded discovery context, while
-`print(reader)` is a compact image summary. Fusion source `Name` and
+`print(reader)` is a compact image summary. QPTIFF source `Name` and
 `Biomarker` remain in each channel's `source_metadata`.
 
 ### Single-image writing and metadata

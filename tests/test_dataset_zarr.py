@@ -26,7 +26,7 @@ def test_zt_planes_and_regions_are_source_axis_independent(tmp_path,version,axes
     values=expected.transpose(['tczyx'.index(a) for a in axes])
     path=tmp_path/'input.zarr'
     fixture(path,version=version,data=values,axes=axes)
-    with open_dataset(path,input_type='ome_zarr') as ds:
+    with open_dataset(path,input_format='ome_zarr') as ds:
         assert ds.axes=="TCZYX"
         assert ds.native_axes==axes.upper()
         assert ds.native_shape==tuple(values.shape)
@@ -72,7 +72,7 @@ def wide_chunk_fixture(path, *, sharded=False):
 @pytest.mark.parametrize('sharded',[False,True])
 def test_native_chunk_cache_shares_t_z_channels(tmp_path,sharded):
     path=tmp_path/'chunks.zarr';expected=wide_chunk_fixture(path,sharded=sharded)
-    with open_dataset(path,input_type='ome_zarr',cache_bytes=128*1024) as ds:
+    with open_dataset(path,input_format='ome_zarr',cache_bytes=128*1024) as ds:
         with ds.plane(t=0,z=0) as p:
             a=p.read_region(0,8,0,8,channels=0)
         loaded=ds.cache_info()['loads']
@@ -104,7 +104,7 @@ def test_xyz_levels_are_explicit_not_false_optical_sections(tmp_path,version):
         assert len(plane.levels)==1
         np.testing.assert_array_equal(plane.asarray(),expected[1,:,3])
         assert len(plane.source_levels)==2
-    with open_dataset(path,input_type='ome_zarr') as ds:
+    with open_dataset(path,input_format='ome_zarr') as ds:
         with ds.plane(t=1,z=1,native_level=1) as plane:
             np.testing.assert_array_equal(plane.asarray(),expected[1,:,2,::2,::2])
         mapping=ds.locate_plane(t=1,z=2,native_level=1)
@@ -142,7 +142,7 @@ def test_http_plane_changes_do_not_repeat_discovery_or_shared_chunk_fetches(tmp_
                 {'zarr.json','.zarray','.zattrs','.zgroup','.zmetadata'}]
     try:
         url=f'http://127.0.0.1:{server.server_port}/source.zarr'
-        with open_dataset(url,input_type='ome_zarr') as ds:
+        with open_dataset(url,input_format='ome_zarr') as ds:
             assert not chunks()
             requests.clear()
             with ds.plane(t=0,z=0) as plane:

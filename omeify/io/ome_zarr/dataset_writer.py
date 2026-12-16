@@ -252,7 +252,7 @@ def _verify(writer,source,stage,plan,method,attributes,serializer,compressors,ch
                 chunks_checked+=1
         if sum(len(names) for _,_,names in os.walk(stage))!=chunks_checked+len(arrays)+1:
             raise ValueError("Generated stack inventory differs from planned dense output")
-        with open_dataset(stage,input_type="ome_zarr") as readback:
+        with open_dataset(stage,input_format="ome_zarr") as readback:
             if readback.image_type!=spec.image_type or readback.channel_names!=spec.channel_names:
                 raise ValueError("Stack image semantics failed readback")
             for i,shape in enumerate(plan.shapes):

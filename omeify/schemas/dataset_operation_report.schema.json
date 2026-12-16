@@ -12,7 +12,7 @@
   ],
   "properties": {
     "schema": {
-      "const": "omeify.dataset_operation/1"
+      "const": "omeify.dataset_operation/2"
     },
     "operation": {
       "enum": [
@@ -25,7 +25,8 @@
       "additionalProperties": false,
       "required": [
         "path",
-        "format",
+        "input_format",
+        "image_type",
         "series",
         "group",
         "z_range",
@@ -35,7 +36,10 @@
         "path": {
           "type": "string"
         },
-        "format": {
+        "image_type": {
+          "$ref": "https://github.com/jason-weirather/omeify/schemas/report_common.schema.json#/$defs/image_type"
+        },
+        "input_format": {
           "enum": [
             "ome_tiff",
             "ome_zarr",

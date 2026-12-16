@@ -551,7 +551,7 @@ def test_public_workflow_preserves_strips_and_correct_metadata(tmp_path, workflo
     data = np.arange(7*9, dtype=np.float32).reshape(7, 9)
     _source(source, data, rows=3)
     output = tmp_path / "output.ome.tif"
-    options = dict(input_type="ome_tiff", compression="Uncompressed", tile_size=16,
+    options = dict(input_format="ome_tiff", compression="Uncompressed", tile_size=16,
                    pyramid_levels=1)
     if workflow == "convert":
         convert(source, output, **options)
@@ -563,7 +563,7 @@ def test_public_workflow_preserves_strips_and_correct_metadata(tmp_path, workflo
 def test_public_convert_uses_metadata_only_image_mapping(tmp_path):
     source, output = tmp_path / "source.ome.tif", tmp_path / "output.ome.tif"
     data = _metadata_only_source(source, comments=True)
-    convert(source, output, input_type="ome_tiff", compression="Uncompressed", tile_size=16,
+    convert(source, output, input_format="ome_tiff", compression="Uncompressed", tile_size=16,
             pyramid_levels=1)
     np.testing.assert_array_equal(tifffile.imread(output), data)
     with OMETiffReader(output) as reader:

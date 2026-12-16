@@ -69,6 +69,15 @@ multi-Z physical-size checklist.
    Series, channels, Z, T, and pyramid resolutions are not interchangeable. Write
    documented standard-compatible layouts, not a private raster format.
 
+   **Keep format and image type independent.** Use one public `input_format`
+   per format family. Resolve the selected image's `image_type` from validated
+   metadata and any explicitly supported interpretation override. A caller's
+   `require_image_type` checks that result before processing and never changes
+   the samples or their interpretation. Three independent intensity channels
+   stay independent. RGB storage alone establishes no biological stain.
+   Keep specialized decoding and channel naming behind the format boundary.
+   Discovery, reading and operation reports must agree on these distinctions.
+
 4. **Convert to preserve; mutate to change values.** `convert` preserves the
    selected image/series and its complete Z/T extent by default, unless a caller
    explicitly selects a subset. `mutate` requires a deliberate numerical change

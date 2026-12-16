@@ -293,10 +293,10 @@ def test_frozen_channel_metadata_survives_views_and_report_export(tmp_path) -> N
 
                 # Exercise the actual shared report boundary without TIFF or schema fixtures.
                 reader = SimpleNamespace(
-                    channels=selected.channels, dtype=selected.dtype,
+                    channels=selected.channels, dtype=selected.dtype, image_type=selected.image_type,
                     native_shape=selected.shape, shape=selected.shape,
                     native_axes=selected.axes, axes=selected.axes,
-                    source_byte_order="little", input_type_description="test source",
+                    source_byte_order="little", input_format_description="test source",
                 )
                 report = build_input_report(reader, path, selected.pixel_size)
                 exported = report["channels"][0]["source_metadata"]

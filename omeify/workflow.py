@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import time
 from collections.abc import Mapping, Sequence
 from numbers import Integral
@@ -18,9 +17,9 @@ ChannelRenameMapping = Mapping[str, str] | Mapping[int, str]
 LOGGER = logging.getLogger(__name__)
 
 
-def input_paths(path: str | Path, input_type: str) -> tuple[str | Path, ...]:
+def input_paths(path: str | Path, input_format: str) -> tuple[str | Path, ...]:
     """Protect all members, including unselected channels, before any writes."""
-    if input_type == "ndpis":
+    if input_format == "ndpis":
         from .io.ndpis import read_ndpis
         return (path, *read_ndpis(path))
     return (path,)
@@ -31,7 +30,7 @@ def validate_image_paths(
     output_path: str | Path,
     *,
     overwrite: bool,
-    input_type: str = "ome_tiff", output_format: str = "ome_tiff",
+    input_format: str = "ome_tiff", output_format: str = "ome_tiff",
 ) -> tuple[str | Path, Path]:
     """Validate the common source/destination contract for convert and mutate."""
 
@@ -43,16 +42,16 @@ def validate_image_paths(
         raise ValueError(f"Unsupported output_format {output_format!r}")
     input_file = location(input_path)
     if is_remote(input_file):
-        if input_type != "ome_zarr":
-            raise ValueError("Remote input requires input_type='ome_zarr'")
-    elif not (input_file.is_dir() if input_type == "ome_zarr" else input_file.is_file()):
+        if input_format != "ome_zarr":
+            raise ValueError("Remote input requires input_format='ome_zarr'")
+    elif not (input_file.is_dir() if input_format == "ome_zarr" else input_file.is_file()):
         raise FileNotFoundError(f"Input image does not exist or has the wrong storage type: {input_file}")
     if is_remote(output_path):
         raise ValueError("Image output must be a local file or new local Zarr directory")
     output_file = Path(output_path)
     if not is_remote(input_file) and paths_alias(input_file, output_file):
         raise ValueError("Input and output must be different paths")
-    protected = input_paths(input_file, input_type)
+    protected = input_paths(input_file, input_format)
     if output_format == "ome_zarr":
         preflight_directory(output_file, protected=protected)
     else:
@@ -148,7 +147,7 @@ def log_source_summary(
 ) -> None:
     """Describe the normalized source contract without reading image pixels."""
 
-    logger.info("Source opened as %s", reader.input_type_description)
+    logger.info("Source opened as %s", reader.input_format_description)
     logger.info(
         "Source raster: axes=%s, shape=%s, dtype=%s, byte-order=%s",
         reader.native_axes,
@@ -258,7 +257,8 @@ def build_input_report(
     report: dict[str, object] = {
         "path": str(input_file),
         "size_bytes": size,
-        "type_description": reader.input_type_description,
+        "type_description": reader.input_format_description,
+        "image_type": reader.image_type,
         "dtype": reader.dtype.name,
         "shape": list(reader.native_shape),
         "normalized_shape": list(reader.shape),

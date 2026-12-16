@@ -26,7 +26,7 @@ def _write_channels(tmp_path, pixels, names):
 
 def _run_set(command, path, output, schema, *args):
     result = CliRunner().invoke(main, [
-        command, str(path), "--type", "ndpis", "-o", str(output),
+        command, str(path), "--input-format", "ndpis", "-o", str(output),
         "--tile-size", "16", "--pyramid-levels", "0", "--output-json", "-", *args,
     ])
     assert result.exit_code == 0, result.output
@@ -43,7 +43,7 @@ def test_convert_ndpi_rgb_rebuilds_pyramid_and_preserves_color(tmp_path):
         levels=[(np.zeros_like(rgb[::2, ::2]), 10)],
     )
     out = tmp_path / "color.ome.tiff"
-    report = convert(path, out, input_type="ndpi", tile_size=16, pyramid_levels=1,
+    report = convert(path, out, input_format="ndpi", tile_size=16, pyramid_levels=1,
                      compression="Deflate")
     validate_report(report, "conversion_report.schema.json")
     assert report["image"]["logical_channel_count"] == 1
@@ -62,7 +62,7 @@ def test_convert_scalar_ndpi_without_manifest_keeps_single_channel(tmp_path):
     write_ndpi(tmp_path / "second.ndpi", plane + 100, name="CD3")
     out = tmp_path / "scalar.ome.tiff"
     result = CliRunner().invoke(main, [
-        "convert", str(path), "--type", "ndpi", "-o", str(out), "--tile-size", "16",
+        "convert", str(path), "--input-format", "ndpi", "-o", str(out), "--tile-size", "16",
         "--pyramid-levels", "0", "--output-json", "-",
     ])
     assert result.exit_code == 0, result.output
@@ -105,7 +105,7 @@ def test_convert_ndpis_color_encoded_signals_to_scalar_ome_zarr(tmp_path):
     ]
     path = write_set(tmp_path / "signals.ndpis", *members)
     out = tmp_path / "signals.ome.zarr"
-    report = convert(path, out, input_type="ndpis", output_format="ome_zarr",
+    report = convert(path, out, input_format="ndpis", output_format="ome_zarr",
                      tile_size=16, pyramid_levels=0)
     validate_report(report, "conversion_report.schema.json")
     assert report["image"]["image_type"] == "multichannel"
@@ -137,9 +137,9 @@ def test_mutate_rejects_integer_only_ndpi_profiles(tmp_path, profile):
     source = manifest if profile == "ndpis" else members[0]
     out = tmp_path / "mutated.ome.tiff"
     result = CliRunner().invoke(main, [
-        "mutate", str(source), "--type", profile, "--dtype", "uint8", "-o", str(out),
+        "mutate", str(source), "--input-format", profile, "--dtype", "uint8", "-o", str(out),
     ])
-    assert result.exit_code == 2 and "--type" in result.output, result.output
+    assert result.exit_code == 2 and "--input-format" in result.output, result.output
     assert not out.exists()
 
 
@@ -171,7 +171,7 @@ def test_cli_cannot_replace_even_an_unselected_member_or_alias(tmp_path, command
         destinations.append(["-o", str(out), "--output-json", str(alias)])
     for destination in destinations:
         result = CliRunner().invoke(main, [
-            command, str(path), "--type", "ndpis", *options, *destination,
+            command, str(path), "--input-format", "ndpis", *options, *destination,
         ])
         assert result.exit_code != 0 and "protected" in result.output, result.output
         assert member.read_bytes() == before and alias.samefile(member)

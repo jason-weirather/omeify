@@ -37,7 +37,7 @@ def run_example(directory: str | Path) -> dict[str, Path]:
             OMEZarrWriter(products[key], tile_size=32, pyramid_levels=2).write_dataset(
                 dataset, pyramid_axes=axes)
     for key, path in products.items():
-        with open_dataset(path, input_type="ome_tiff" if key == "tiff" else "ome_zarr") as dataset:
+        with open_dataset(path, require_image_type="multichannel") as dataset:
             for ti in range(3):
                 for zi in range(7):
                     with dataset.plane(t=ti, z=zi) as image:

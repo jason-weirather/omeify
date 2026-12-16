@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import click
 
@@ -13,6 +13,8 @@ from omeify.cli_reporting import emit_operation_report, preflight_report
 from omeify.concatenation import ConcatSeries, concat
 from omeify.conversion import RenameChannelsBy, convert
 from omeify.cropping import crop, load_crop_document
+from omeify.czi_inspection import CziInspector
+from omeify.discovery import describe_source
 from omeify.dtype_mutation import (
     DEFAULT_AUTO_MAX_NORMALIZED_RMSE,
     DEFAULT_SAMPLE_PIXELS_PER_CHANNEL,
@@ -21,42 +23,63 @@ from omeify.dtype_mutation import (
 )
 from omeify.inspection import TiffInspector
 from omeify.io._writer.configuration import DEFAULT_JPEG_QUALITY, DEFAULT_JPEG_SUBSAMPLING
+from omeify.io.formats import INPUT_SELECTIONS, MUTATION_SELECTIONS, PLANAR_SELECTIONS
+from omeify.io.ome_zarr.store import is_remote, preflight_directory
+from omeify.io.output import OUTPUT_FORMATS
 from omeify.io.pixel_size import PixelSize
-from omeify.discovery import describe_source
-from omeify.io.resolution import container_type, resolve_input_type
-from omeify.io.source_reader import INPUT_SELECTIONS, MUTATION_SELECTIONS, PLANAR_SELECTIONS
-from omeify.workflow import input_paths
-from omeify.ndpi_inspection import NdpisInspector
+from omeify.io.resolution import container_type, resolve_input_format
+from omeify.io.spec import ImageType
+from omeify.isyntax_inspection import IsyntaxInspector
 from omeify.mutation import mutate
-from omeify.rgb_extraction import extract_rgb, probe_rgb
+from omeify.ndpi_inspection import NdpisInspector
 from omeify.path_safety import atomic_write_text, check_output_path
 from omeify.regions import group_outputs, parse_regions
+from omeify.rgb_extraction import extract_rgb, probe_rgb
 from omeify.terminal import escape_terminal
-from omeify.io.output import OUTPUT_FORMATS
-from omeify.io.ome_zarr.store import is_remote, preflight_directory
+from omeify.workflow import input_paths
 from omeify.zarr_inspection import ZarrInspector
-from omeify.czi_inspection import CziInspector
-from omeify.isyntax_inspection import IsyntaxInspector
 
 _CONTEXT_SETTINGS = {"help_option_names": ["-h", "--help"]}
 _INDEX_KEY = re.compile(r"0|[1-9][0-9]*")
 
 
-def source_options(function):
-    """Shared explicit plane/group selection for every image-consuming command."""
-    for option in reversed((
-        click.option("--group", default="", help="OME-Zarr image group within the store."),
-        click.option("--z-index", "z", type=click.IntRange(min=0), default=None,
-                     help="OME/CZI Z plane or NDPI focus in ascending offset order (zero-based)."),
-        click.option("--t-index", "t", type=click.IntRange(min=0), default=None,
-                     help="OME/CZI time point; convert/mutate retain other unselected axes."),
-        click.option("--image-type", type=click.Choice(["multichannel", "rgb", "label"]),
-                     default=None, help="Explicit pixel interpretation; three channels never imply RGB."),
-        click.option("--intrinsic-only", is_flag=True,
-                     help="Explicitly export the selected OME-Zarr intrinsic raster, not extra spatial relationships."),
-    )):
-        function = option(function)
-    return function
+def source_options(formats: tuple[str, ...] = INPUT_SELECTIONS, *, inspection: bool = False):
+    """Keep format selection, interpretation and validation uniform across commands."""
+    series_help = (
+        "Select a series for --images (default all) or OME-Zarr diagnostics (default 0)."
+        if inspection else "Zero-based input series."
+    )
+    images_only = " Requires --images." if inspection else ""
+    axis_help = "OME-Zarr diagnostics only. Omit with --images." if inspection else None
+
+    def decorate(function):
+        for option in reversed((
+            click.option("--input-format", type=click.Choice(formats), metavar="FORMAT",
+                         default="auto", show_default=True,
+                         help="Detect from metadata (auto) or select "
+                              + ", ".join(name for name in formats if name != "auto") + "."),
+            click.option("--series", type=click.IntRange(min=0), default=0,
+                         show_default=not inspection, help=series_help),
+            click.option("--group", default="", help="OME-Zarr image group within the store."),
+            click.option("--z-index", "z", type=click.IntRange(min=0), default=None,
+                         help=axis_help or "OME/CZI Z plane or NDPI focus in ascending "
+                                           "offset order (zero-based)."),
+            click.option("--t-index", "t", type=click.IntRange(min=0), default=None,
+                         help=axis_help or "OME/CZI time point. Convert and mutate retain "
+                                           "unselected axes."),
+            click.option("--image-type", type=click.Choice(get_args(ImageType)),
+                         help="Declare OME-TIFF labels or set the OME-Zarr interpretation."),
+            click.option("--require-image-type", type=click.Choice(get_args(ImageType)),
+                         help="Fail if the resolved input image type differs." + images_only),
+            click.option("--channel-name-field", type=click.Choice(["auto", "name", "biomarker"]),
+                         help="Choose the name source for scalar QPTIFF channels." + images_only),
+            click.option("--intrinsic-only", is_flag=True,
+                         help="Use the OME-Zarr intrinsic raster without additional "
+                              "spatial relationships."),
+        )):
+            function = option(function)
+        return function
+    return decorate
 
 
 def stack_options(function):
@@ -122,6 +145,20 @@ class _SubcommandOnlyGroup(click.Group):
             ctx.fail(f"No such command {args[0]!r}.")
         return super().parse_args(ctx, args)
 
+    def invoke(self, ctx: click.Context) -> Any:
+        try:
+            return super().invoke(ctx)
+        except click.NoSuchOption as exc:
+            # Click's spelling heuristic suggests --image-type for the old
+            # format flag, which would change the meaning of the request.
+            if (exc.option_name == "--type" and exc.ctx is not None
+                    and any(p.name == "input_format" for p in exc.ctx.command.params)):
+                raise click.UsageError(
+                    "Unknown option --type. Use --input-format to select the file format.",
+                    ctx=exc.ctx,
+                ) from exc
+            raise
+
 
 def _load_channel_renames(
     path: Path | None,
@@ -162,16 +199,16 @@ def _load_channel_renames(
     return {int(key): str(item).strip() for key, item in value.items()}, by
 
 
-def _cli_profile(path, input_type, series):
+def _cli_format(path, input_format):
     try:
-        return resolve_input_type(path, input_type=input_type, series=series)
+        return resolve_input_format(path, input_format=input_format)
     except (OSError, ValueError, TypeError, IndexError, NotImplementedError) as exc:
         raise click.UsageError(escape_terminal(str(exc))) from exc
 
 
-def _cli_inputs(path, input_type):
+def _cli_inputs(path, input_format):
     try:
-        return list(input_paths(path, input_type))
+        return list(input_paths(path, input_format))
     except (OSError, ValueError) as exc:
         raise click.UsageError(escape_terminal(str(exc))) from exc
 
@@ -375,7 +412,7 @@ def _ordered_cli_channels(selected_channels, named_channels):
 
 
 @main.command("convert", cls=_ChannelSelectionCommand, context_settings=_CONTEXT_SETTINGS)
-@source_options
+@source_options()
 @stack_options
 @output_options
 @channel_options
@@ -390,20 +427,6 @@ def _ordered_cli_channels(selected_channels, named_channels):
     type=click.Path(file_okay=True, dir_okay=True, path_type=Path),
     required=True,
     help="Destination OME-TIFF file or NEW OME-Zarr directory.",
-)
-@click.option(
-    "--type",
-    "input_type",
-    type=click.Choice(INPUT_SELECTIONS),
-    default="auto", show_default=True,
-    help="Resolve the input profile from metadata or specify a profile.",
-)
-@click.option("--series", type=click.IntRange(min=0), default=0, show_default=True)
-@click.option(
-    "--channel-name-field",
-    type=click.Choice(["name", "biomarker", "auto"]),
-    default=None,
-    help="Fusion QPTIFF field used for normalized channel names.",
 )
 @click.option(
     "--rename-channels-json",
@@ -465,8 +488,8 @@ def _ordered_cli_channels(selected_channels, named_channels):
 @click.option(
     "--downsample",
     type=click.Choice(["mean", "nearest"]),
-    default="mean",
-    show_default=True,
+    default=None,
+    help="Pyramid reduction. Defaults to nearest for labels and mean for other images.",
 )
 @click.option(
     "--workers",
@@ -493,11 +516,12 @@ def _ordered_cli_channels(selected_channels, named_channels):
 def convert_command(
     z_range, t_range, z_spacing_size, z_spacing_unit, z_spacing_ordinal, time_increment_s,
     pyramid_axes: str, pyramid_factors, chunk_z: int, max_block_mib: int,
-    group: str, z: int | None, t: int | None, image_type: str | None, intrinsic_only: bool,
+    group: str, z: int | None, t: int | None, image_type: ImageType | None,
+    require_image_type: ImageType | None, intrinsic_only: bool,
     output_format: str,
     input_path: Path,
     output_path: Path,
-    input_type: str,
+    input_format: str,
     series: int,
     channel_name_field: str | None,
     rename_channels_json: Path | None,
@@ -513,7 +537,7 @@ def convert_command(
     jpeg_subsampling: str,
     tile_size: int | None,
     pyramid_levels: int | None,
-    downsample: str,
+    downsample: str | None,
     workers: int | None,
     pixel_size_x: float | None,
     pixel_size_y: float | None,
@@ -537,8 +561,8 @@ def convert_command(
         raise click.UsageError("Choose either --named-channel or --rename-channels-json")
     channels = _ordered_cli_channels(selected_channels, named_channels)
 
-    input_type = _cli_profile(input_path, input_type, series)
-    inputs = _cli_inputs(input_path, input_type)
+    input_format = _cli_format(input_path, input_format)
+    inputs = _cli_inputs(input_path, input_format)
     if rename_channels_json is not None:
         inputs.append(rename_channels_json)
     protected = [*inputs, output_path]
@@ -548,17 +572,14 @@ def convert_command(
     except (OSError, ValueError) as exc:
         raise click.UsageError(escape_terminal(str(exc))) from exc
 
-    if input_type != "qptiff_fusion" and channel_name_field is not None:
-        raise click.UsageError("--channel-name-field is only valid with --type qptiff_fusion")
-
     pixel_size = _pixel_size_override(pixel_size_x, pixel_size_y, pixel_size_unit)
     try:
         report = convert(
             input_path,
             output_path,
-            input_type=input_type,  # type: ignore[arg-type]
+            input_format=input_format,  # type: ignore[arg-type]
             output_format=output_format, group=group, z=z, t=t, image_type=image_type,
-            intrinsic_only=intrinsic_only,
+            require_image_type=require_image_type, intrinsic_only=intrinsic_only,
             z_range=z_range, t_range=t_range,
             z_spacing_size=z_spacing_size, z_spacing_unit=z_spacing_unit,
             z_spacing_ordinal=z_spacing_ordinal, time_increment_s=time_increment_s,
@@ -594,7 +615,7 @@ def convert_command(
 
 
 @main.command("mutate", cls=_ChannelSelectionCommand, context_settings=_CONTEXT_SETTINGS)
-@source_options
+@source_options(MUTATION_SELECTIONS)
 @stack_options
 @output_options
 @channel_options
@@ -609,19 +630,6 @@ def convert_command(
     type=click.Path(file_okay=True, dir_okay=True, path_type=Path),
     required=True,
     help="Destination OME-TIFF file or NEW OME-Zarr directory.",
-)
-@click.option(
-    "--type",
-    "input_type",
-    type=click.Choice(MUTATION_SELECTIONS),
-    default="auto", show_default=True,
-    help="Resolve the input profile from metadata or specify a profile.",
-)
-@click.option(
-    "--channel-name-field",
-    type=click.Choice(["name", "biomarker", "auto"]),
-    default=None,
-    help="Fusion QPTIFF field used for normalized channel names.",
 )
 @click.option(
     "--rename-channels-json",
@@ -665,7 +673,6 @@ def convert_command(
         "to the dtype limits."
     ),
 )
-@click.option("--series", type=click.IntRange(min=0), default=0, show_default=True)
 @click.option(
     "--sample-pixels-per-channel",
     type=click.IntRange(min=1024),
@@ -746,11 +753,12 @@ def convert_command(
 def mutate_command(
     z_range, t_range, z_spacing_size, z_spacing_unit, z_spacing_ordinal, time_increment_s,
     pyramid_axes: str, pyramid_factors, chunk_z: int, max_block_mib: int,
-    group: str, z: int | None, t: int | None, image_type: str | None, intrinsic_only: bool,
+    group: str, z: int | None, t: int | None, image_type: ImageType | None,
+    require_image_type: ImageType | None, intrinsic_only: bool,
     output_format: str,
     input_path: Path,
     output_path: Path,
-    input_type: str,
+    input_format: str,
     channel_name_field: str | None,
     rename_channels_json: Path | None,
     rename_channels_by: str | None,
@@ -800,8 +808,8 @@ def mutate_command(
         raise click.UsageError("Choose either --named-channel or --rename-channels-json")
     channels = _ordered_cli_channels(selected_channels, named_channels)
 
-    input_type = _cli_profile(input_path, input_type, series)
-    inputs = _cli_inputs(input_path, input_type)
+    input_format = _cli_format(input_path, input_format)
+    inputs = _cli_inputs(input_path, input_format)
     if rename_channels_json is not None:
         inputs.append(rename_channels_json)
     protected = [*inputs, output_path]
@@ -810,17 +818,15 @@ def mutate_command(
         preflight_report(output_json, protected=protected, overwrite=overwrite)
     except (OSError, ValueError) as exc:
         raise click.UsageError(escape_terminal(str(exc))) from exc
-    if input_type != "qptiff_fusion" and channel_name_field is not None:
-        raise click.UsageError("--channel-name-field is only valid with --type qptiff_fusion")
 
     pixel_size = _pixel_size_override(pixel_size_x, pixel_size_y, pixel_size_unit)
     try:
         report = mutate(
             input_path,
             output_path,
-            input_type=input_type,  # type: ignore[arg-type]
+            input_format=input_format,  # type: ignore[arg-type]
             output_format=output_format, group=group, z=z, t=t, image_type=image_type,
-            intrinsic_only=intrinsic_only,
+            require_image_type=require_image_type, intrinsic_only=intrinsic_only,
             z_range=z_range, t_range=t_range,
             z_spacing_size=z_spacing_size, z_spacing_unit=z_spacing_unit,
             z_spacing_ordinal=z_spacing_ordinal, time_increment_s=time_increment_s,
@@ -859,7 +865,7 @@ def mutate_command(
 
 
 @main.command("crop", cls=_ChannelSelectionCommand, context_settings=_CONTEXT_SETTINGS)
-@source_options
+@source_options()
 @output_options
 @channel_options
 @click.argument("input_path", type=str)
@@ -883,12 +889,6 @@ def mutate_command(
 @click.option("--mask-background", type=click.Choice(["auto", "black", "white", "keep"]),
               default="auto", show_default=True,
               help="Outside polygon: RGB white / scalar black (auto), black, white, or keep bbox pixels.")
-@click.option("--type", "input_type", type=click.Choice(INPUT_SELECTIONS),
-              default="auto", show_default=True)
-@click.option("--series", type=click.IntRange(min=0), default=0, show_default=True)
-@click.option("--labels", is_flag=True,
-              help="Declare a categorical label image; use lossless/nearest storage.")
-@click.option("--channel-name-field", type=click.Choice(["name", "biomarker", "auto"]), default=None)
 @click.option("--rename-channels-json", type=click.Path(exists=True, dir_okay=False, path_type=Path),
               help="Rename selected or all channels using a source-name/index JSON mapping.")
 @click.option("--rename-channels-by", type=click.Choice(["name", "index"]), default=None,
@@ -912,11 +912,12 @@ def mutate_command(
 @click.option("-v", "--verbose", count=True,
               help="-v: compact progress; -vv: diagnostic logs; -vvv: full operation report.")
 def crop_command(
-    group: str, z: int | None, t: int | None, image_type: str | None, intrinsic_only: bool,
+    group: str, z: int | None, t: int | None, image_type: ImageType | None,
+    require_image_type: ImageType | None, intrinsic_only: bool,
     output_format: str,
     input_path: Path, output_path: Path, bounds: tuple[int, ...] | None, geojson_path: str | None,
     shatter: str | None, clip: bool, padding: int, pad_outside: bool,
-    mask_background: str, input_type: str, series: int, labels: bool,
+    mask_background: str, input_format: str, series: int,
     channel_name_field: str | None, selected_channels: tuple[str, ...],
     named_channels: tuple[tuple[str, str], ...],
     rename_channels_json: Path | None, rename_channels_by: str | None,
@@ -964,8 +965,8 @@ def crop_command(
         outputs = group_outputs(parse_regions(document), output_path, shatter=shatter, output_format=output_format)
         image_paths = [path for path, _ in outputs]
         rename_sources = [] if rename_channels_json is None else [rename_channels_json]
-        input_type = _cli_profile(input_path, input_type, series)
-        inputs = _cli_inputs(input_path, input_type)
+        input_format = _cli_format(input_path, input_format)
+        inputs = _cli_inputs(input_path, input_format)
         protected = [*inputs, *auxiliary, *rename_sources, *image_paths]
         for path in image_paths:
             preflight_storage(
@@ -975,10 +976,10 @@ def crop_command(
         preflight_report(output_json, protected=protected, overwrite=overwrite)
         report = crop(
             input_path, output_path, geojson=document,
-            input_type=input_type, series=series, shatter=shatter, clip=clip, labels=labels,
+            input_format=input_format, series=series, shatter=shatter, clip=clip,
             padding=padding, pad_outside=pad_outside, mask_background=mask_background,
             output_format=output_format, group=group, z=z, t=t, image_type=image_type,
-            intrinsic_only=intrinsic_only,
+            require_image_type=require_image_type, intrinsic_only=intrinsic_only,
             channel_name_field=channel_name_field,
             channels=channel_selections,
             rename_channels=renames, rename_channels_by=rename_mode,
@@ -998,16 +999,11 @@ def crop_command(
 
 
 @main.command("extract-rgb", context_settings=_CONTEXT_SETTINGS)
-@source_options
+@source_options(PLANAR_SELECTIONS)
 @output_options
 @click.argument("input_path", type=str)
 @click.option("-o", "--output", "output_path", type=click.Path(path_type=Path),
               help="Destination OME-TIFF file or NEW OME-Zarr directory (required except --probe).")
-@click.option("--type", "input_type", type=click.Choice(PLANAR_SELECTIONS),
-              default="auto", show_default=True, help="Planar image input profile.")
-@click.option("--series", type=click.IntRange(min=0), default=0, show_default=True)
-@click.option("--channel-name-field", type=click.Choice(["name", "biomarker", "auto"]),
-              default=None, help="Fusion QPTIFF source channel-name field.")
 @click.option("--red", default="RED", show_default=True, metavar="NAME|INDEX",
               help="Exact RED channel name or zero-based index; name:0 for a numeric name.")
 @click.option("--green", default="GREEN", show_default=True, metavar="NAME|INDEX",
@@ -1047,8 +1043,9 @@ def crop_command(
 @click.option("--overwrite/--no-overwrite", default=True, show_default=True)
 @click.option("-v", "--verbose", count=True, help="Progress/debug logging; -vvv prints report.")
 def extract_rgb_command(
-    group: str, z: int | None, t: int | None, image_type: str | None, intrinsic_only: bool,
-    output_format: str, input_path: str, output_path: Path | None, input_type: str,
+    group: str, z: int | None, t: int | None, image_type: ImageType | None,
+    require_image_type: ImageType | None, intrinsic_only: bool,
+    output_format: str, input_path: str, output_path: Path | None, input_format: str,
     series: int, channel_name_field: str | None, red: str, green: str, blue: str,
     encoding: str, background: str, name: str, probe: bool, compression: str | None,
     jpeg_quality: int, jpeg_subsampling: str,
@@ -1070,15 +1067,14 @@ def extract_rgb_command(
         raise click.UsageError("--probe does not write images/reports; omit -o and --output-json")
     if not probe and output_path is None:
         raise click.UsageError("-o / --output is required unless --probe is selected")
-    input_type = _cli_profile(source, input_type, series)
-    if input_type != "qptiff_fusion" and channel_name_field is not None:
-        raise click.UsageError("--channel-name-field is only valid for qptiff_fusion")
+    input_format = _cli_format(source, input_format)
     selectors = tuple(_crop_channel_selector(value) for value in (red, green, blue))
     if probe:
         try:
             details = probe_rgb(
-                source, input_type=input_type, series=series, group=group, z=z, t=t,
-                image_type=image_type, intrinsic_only=intrinsic_only,
+                source, input_format=input_format, series=series, group=group, z=z, t=t,
+                image_type=image_type, require_image_type=require_image_type,
+                intrinsic_only=intrinsic_only,
                 channel_name_field=channel_name_field,
                 red=selectors[0], green=selectors[1], blue=selectors[2],
             )
@@ -1099,15 +1095,16 @@ def extract_rgb_command(
                        f"min={entry['minimum']}, median={entry['median']:.1f}, "
                        f"max={entry['maximum']}{suffix}")
         return
-    inputs = _cli_inputs(source, input_type)
+    inputs = _cli_inputs(source, input_format)
     protected = [*inputs, output_path]
     try:
         preflight_storage(output_path, output_format, protected=inputs, overwrite=overwrite)
         preflight_report(output_json, protected=protected, overwrite=overwrite)
         report = extract_rgb(
-            source, output_path, input_type=input_type, output_format=output_format,
+            source, output_path, input_format=input_format, output_format=output_format,
             series=series, group=group, z=z, t=t, image_type=image_type,
-            intrinsic_only=intrinsic_only, channel_name_field=channel_name_field,
+            require_image_type=require_image_type, intrinsic_only=intrinsic_only,
+            channel_name_field=channel_name_field,
             red=selectors[0], green=selectors[1], blue=selectors[2],
             encoding=encoding, background=background, name=name,
             pixel_size=_pixel_size_override(pixel_size_x, pixel_size_y, pixel_size_unit),
@@ -1127,7 +1124,7 @@ def extract_rgb_command(
 
 
 @main.command("inspect", context_settings=_CONTEXT_SETTINGS)
-@source_options
+@source_options(inspection=True)
 @click.argument(
     "input_path",
     type=str,
@@ -1163,16 +1160,10 @@ def extract_rgb_command(
 )
 @click.option("--images", is_flag=True,
               help="List reader-visible images, channels, usable levels and Z/T selectors.")
-@click.option("--channel-name-field", type=click.Choice(["name", "biomarker", "auto"]),
-              help="Fusion naming policy for --images.")
-@click.option("--type", "input_type", type=click.Choice(INPUT_SELECTIONS), default="auto",
-              help="Input profile. By default use container metadata.")
-@click.option("--series", type=click.IntRange(min=0), default=0,
-              help="One series for --images or OME-Zarr diagnostics. Default lists all images "
-                   "except for OME-Zarr diagnostics (series 0).")
 @click.option("-v", "--verbose", count=True, help="Progress on stderr; repeat for diagnostic logs.")
 def inspect_command(
-    group: str, z: int | None, t: int | None, image_type: str | None, intrinsic_only: bool,
+    group: str, z: int | None, t: int | None, image_type: ImageType | None,
+    require_image_type: ImageType | None, intrinsic_only: bool,
     input_path: str,
     detail: int,
     images: bool,
@@ -1181,14 +1172,17 @@ def inspect_command(
     show_miti: bool,
     max_text_length: int,
     output: Path | None,
-    input_type: str,
+    input_format: str,
     series: int,
     verbose: int,
 ) -> None:
     """Inspect TIFF, NDPIS, CZI, iSyntax or OME-Zarr structure and metadata without decoding pixels.
 
-    Inspection output is raw diagnostic metadata, not deidentified output. It
-    may contain paths, filenames, vendor fields, or other identifying values.
+    By default, show the native container structure. Use --images for a
+    common summary of readable images, calibrated levels and channels.
+    Use --images --require-image-type rgb to check for RGB input.
+
+    Reports may contain paths, filenames or identifying vendor fields.
     """
 
     configure_logging(verbose)
@@ -1196,8 +1190,11 @@ def inspect_command(
     ctx = click.get_current_context()
     if show_miti and as_json:
         raise click.UsageError("--show-miti is a text-table option; omit --json")
-    if channel_name_field is not None and not images:
-        raise click.UsageError("--channel-name-field requires --images")
+    if not images:
+        if channel_name_field is not None:
+            raise click.UsageError("--channel-name-field requires --images")
+        if require_image_type is not None:
+            raise click.UsageError("--require-image-type requires --images")
     if images:
         if show_miti or z is not None or t is not None or any(
             ctx.get_parameter_source(key) != click.core.ParameterSource.DEFAULT
@@ -1207,8 +1204,9 @@ def inspect_command(
         all_series = ctx.get_parameter_source("series") == click.core.ParameterSource.DEFAULT
         try:
             description = describe_source(
-                input_path, input_type=input_type, group=group, image_type=image_type,
-                series=None if all_series else series, intrinsic_only=intrinsic_only,
+                input_path, input_format=input_format, group=group, image_type=image_type,
+                require_image_type=require_image_type, series=None if all_series else series,
+                intrinsic_only=intrinsic_only,
                 channel_name_field=channel_name_field,
             )
             rendered = (json.dumps(description.to_dict(), indent=2) if as_json
@@ -1219,22 +1217,22 @@ def inspect_command(
         return
 
     # Keep raw diagnostics available even for TIFF layouts with no image reader.
-    if input_type == "auto":
+    if input_format == "auto":
         try:
-            input_type = container_type(input_path)
+            input_format = container_type(input_path)
         except (OSError, ValueError) as exc:
             raise click.ClickException(escape_terminal(str(exc))) from exc
-    ndpis_input = input_type == "ndpis"
-    protected = _cli_inputs(input_path, input_type)
+    ndpis_input = input_format == "ndpis"
+    protected = _cli_inputs(input_path, input_format)
     if output is not None:
         try:
             check_output_path(output, protected=protected)
         except (OSError, ValueError) as exc:
             raise click.UsageError(escape_terminal(str(exc))) from exc
     try:
-        zarr_input = input_type == "ome_zarr" or is_remote(input_path) or Path(input_path).is_dir()
-        if input_type in {"czi", "isyntax"}:
-            if input_type == "czi":
+        zarr_input = input_format == "ome_zarr" or is_remote(input_path) or Path(input_path).is_dir()
+        if input_format in {"czi", "isyntax"}:
+            if input_format == "czi":
                 label, inspector_class = "CZI", CziInspector
             else:
                 label, inspector_class = "iSyntax", IsyntaxInspector
@@ -1258,7 +1256,10 @@ def inspect_command(
             )
         else:
             if group or z is not None or t is not None or intrinsic_only or image_type is not None:
-                raise click.UsageError("These image selectors require OME-Zarr inspection")
+                raise click.UsageError(
+                    "These selectors require OME-Zarr diagnostics. "
+                    "Use --images to inspect interpreted TIFF images."
+                )
             if ctx.get_parameter_source("series") != click.core.ParameterSource.DEFAULT:
                 raise click.UsageError("TIFF inspection lists all series; omit --series")
             inspector_class = NdpisInspector if ndpis_input else TiffInspector

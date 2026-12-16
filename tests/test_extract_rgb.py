@@ -238,7 +238,10 @@ def test_library_extract_rgb_uses_single_writer_and_validates_report(source_file
     monkeypatch.setattr("omeify.rgb_extraction.image_writer", fake_writer)
     report = extract_rgb(path, destination, name="H&E")
     validate_report(report, "rgb_extraction_report.schema.json")
-    assert report["schema"] == "omeify.extract_rgb/1"
+    assert report["schema"] == "omeify.extract_rgb/2"
+    assert report["input_format"] == "ome_tiff"
+    assert report["image_type"] == "multichannel"
+    assert report["writer_report"]["image"]["image_type"] == "rgb"
     assert report["requested_encoding"] == "auto" and report["encoding"] == "high-byte"
     assert report["background"] == "keep" and report["output_name"] == "H&E"
     assert [c["source_index"] for c in report["channels"]] == [3, 5, 1]
@@ -312,7 +315,7 @@ def test_cli_probe_and_options(source_file, monkeypatch):
     assert "[default: keep]" in " ".join(result.output.split())
 
     out = input_path.parent / "result.ome.tiff"
-    report = {"schema": "omeify.extract_rgb/1", "writer_report": {
+    report = {"schema": "omeify.extract_rgb/2", "writer_report": {
         "pyramid": {"subresolution_count": 6}, "options": {"compression": "Deflate"}}}
     operation = Mock(return_value=report)
     monkeypatch.setattr("omeify.cli.extract_rgb", operation)

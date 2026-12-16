@@ -112,7 +112,7 @@ def test_plain_to_ome_preserves_channel_semantics(tmp_path, axes):
     )
     report = convert(source, target, compression="Deflate", tile_size=16, pyramid_levels=0)
     validate_report(report, "conversion_report.schema.json")
-    assert report["options"]["input_type"] == "tiff"
+    assert report["options"]["input_format"] == "tiff"
     with open_image(target) as image:
         assert image.axes == axes
         assert image.pixel_size == PixelSize(0.5, 0.4, "µm")

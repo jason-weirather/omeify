@@ -28,8 +28,10 @@ from .io._writer.precision import float32_significant_bits
 from .io.base import MultichannelImage
 from .io.ome_tiff_writer import DownsampleMethod
 from .io.pixel_size import PixelSize
-from .io.resolution import resolve_input_type
-from .io.source_reader import MUTATION_INPUT_TYPES, MutationSelection, source_reader
+from .io.resolution import resolve_input_format
+from .io.formats import MUTATION_INPUT_FORMATS, MutationSelection
+from .io.source_reader import open_image
+from .io.spec import ImageType
 from .provenance import readable_runtime
 from .reports import complete_report
 from .io.output import OutputFormat, image_writer
@@ -52,7 +54,8 @@ def mutate(
     input_path: str | Path,
     output_path: str | Path,
     *,
-    input_type: MutationSelection = "auto",
+    input_format: MutationSelection = "auto",
+    require_image_type: ImageType | None = None,
     dtype: TargetDType | None = None,
     float32_mantissa_bits: int | None = None,
     range_mode: RangeMode | None = None,
@@ -98,10 +101,10 @@ def mutate(
     selects a new local NGFF 0.5 / Zarr v3 store.
     """
 
-    input_type = resolve_input_type(input_path, input_type=input_type, series=series)
+    input_format = resolve_input_format(input_path, input_format=input_format)
     if not isinstance(preserve_rois, bool):
         raise TypeError("preserve_rois must be bool")
-    if preserve_rois and (input_type != "ome_tiff" or output_format != "ome_tiff"):
+    if preserve_rois and (input_format != "ome_tiff" or output_format != "ome_tiff"):
         raise ValueError("--preserve-rois requires OME-TIFF input and OME-TIFF output")
 
     from .dataset_workflow import process_dataset, stack_requested
@@ -109,8 +112,9 @@ def mutate(
 
     # Preserve an entire selected image unless the Z/T selectors identify
     # one 2D observation. Borrow the same open source for dataset conversion.
-    if input_type in {"ome_tiff", "ome_zarr", "czi"}:
-        with open_dataset(input_path, input_type=input_type, series=series, group=group,
+    if input_format in {"ome_tiff", "ome_zarr", "czi"}:
+        with open_dataset(input_path, input_format=input_format, series=series, group=group,
+                          require_image_type=require_image_type,
                           image_type=image_type, intrinsic_only=intrinsic_only,
                           storage_options=storage_options) as dataset:
             if stack_requested(dataset, z=z, t=t, z_range=z_range, t_range=t_range):
@@ -118,7 +122,7 @@ def mutate(
                     raise ValueError("channel_name_field does not apply to stack workflows")
                 return process_dataset(input_path, output_path, opened_dataset=dataset, operation='mutate',
                     preserve_rois=preserve_rois,
-                    input_type=input_type, output_format=output_format, series=series, group=group,
+                    input_format=input_format, output_format=output_format, series=series, group=group,
                     z=z, t=t, z_range=z_range, t_range=t_range,
                     image_type=image_type, intrinsic_only=intrinsic_only, storage_options=storage_options,
                     rename_channels=rename_channels, rename_channels_by=rename_channels_by,
@@ -143,10 +147,10 @@ def mutate(
     input_file, output_file = validate_image_paths(
         input_path,
         output_path,
-        overwrite=overwrite, input_type=input_type, output_format=output_format,
+        overwrite=overwrite, input_format=input_format, output_format=output_format,
     )
-    if input_type not in MUTATION_INPUT_TYPES:
-        raise ValueError(f"Unsupported input_type {input_type!r}")
+    if input_format not in MUTATION_INPUT_FORMATS:
+        raise ValueError(f"Unsupported input_format {input_format!r}")
     normalized_renames, normalized_rename_mode = validate_channel_rename_mapping(
         rename_channels,
         rename_channels_by,
@@ -191,15 +195,15 @@ def mutate(
     LOGGER.info(
         "Mutate workflow: opening %s as input type %s, series %s; operation=%s",
         input_file,
-        input_type,
+        input_format,
         int(series),
         operation,
     )
-    reader = source_reader(
+    reader = open_image(
         input_file,
-        input_type=input_type,
+        input_format=input_format,
         series=int(series),
-        channel_name_field=channel_name_field,
+        require_image_type=require_image_type, channel_name_field=channel_name_field,
         group=group, z=z, t=t, image_type=image_type, intrinsic_only=intrinsic_only,
         storage_options=storage_options,
     )
@@ -387,7 +391,7 @@ def mutate(
             source_pixel_size,
             always_include_source_miti_header=True,
         )
-        if input_type in {"ome_tiff", "ome_zarr", "czi"}:
+        if input_format in {"ome_tiff", "ome_zarr", "czi"}:
             selected_z, selected_t = reader.plane_selection.z, reader.plane_selection.t
 
     output_size = write_report["output_file"]["size_bytes"]
@@ -396,7 +400,7 @@ def mutate(
     options.update(
         {
             "operation": operation,
-            "input_type": input_type,
+            "input_format": input_format,
             "series": int(series),
             "preserve_rois": preserve_rois,
             "channel_name_field": channel_name_field,
@@ -421,10 +425,12 @@ def mutate(
 
     if channels is not None:
         options["channel_mapping"] = channel_mapping
-    if input_type in {"ome_tiff", "ome_zarr", "czi"}:
+    if input_format in {"ome_tiff", "ome_zarr", "czi"}:
         options.update(z=selected_z, t=selected_t)
-    if input_type == "ome_zarr":
-        options.update(group=group, image_type=image_type, intrinsic_only=intrinsic_only)
+    if input_format == "ome_zarr":
+        options.update(group=group, intrinsic_only=intrinsic_only)
+    if image_type is not None:
+        options["image_type_override"] = image_type
     stop_epoch = time.time()
     report: dict[str, object] = {
         "operation": operation,

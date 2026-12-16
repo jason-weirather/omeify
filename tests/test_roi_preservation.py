@@ -130,9 +130,9 @@ def test_cli_exposes_explicit_flag_and_rejects_unsupported_formats():
         assert help_result.exit_code == 0
         assert '--preserve-rois' in help_result.output
     with pytest.raises(ValueError, match='OME-TIFF input and OME-TIFF output'):
-        convert('missing.zarr', 'output.tif', input_type='ome_zarr', preserve_rois=True)
+        convert('missing.zarr', 'output.tif', input_format='ome_zarr', preserve_rois=True)
     with pytest.raises(ValueError, match='OME-TIFF input and OME-TIFF output'):
-        mutate('missing.ome.tif', 'output.zarr', input_type='ome_tiff',
+        mutate('missing.ome.tif', 'output.zarr', input_format='ome_tiff',
                output_format='ome_zarr', float32_mantissa_bits=11, preserve_rois=True)
 
 
@@ -143,7 +143,7 @@ def test_real_convert_and_mutate_default_drop_opt_in_keeps_rois(tmp_path):
     for operation in ('convert', 'mutate'):
         for preserve in (False, True):
             dest = tmp_path / f'{operation}-{preserve}.ome.tiff'
-            kwargs = dict(input_type='ome_tiff', compression='Uncompressed',
+            kwargs = dict(input_format='ome_tiff', compression='Uncompressed',
                           tile_size=16, pyramid_levels=0, preserve_rois=preserve)
             if operation == 'mutate':
                 mutate(source, dest, float32_mantissa_bits=11, **kwargs)
@@ -166,7 +166,7 @@ def test_real_stack_convert_and_mutate_keep_roi_plane_coordinates(tmp_path):
     _input(source, t=3, the_t=2)
     for operation in ('convert', 'mutate'):
         dest = tmp_path / f'{operation}.ome.tiff'
-        kwargs = dict(input_type='ome_tiff', compression='Uncompressed',
+        kwargs = dict(input_format='ome_tiff', compression='Uncompressed',
                       tile_size=16, pyramid_levels=0, preserve_rois=True)
         if operation == 'convert':
             convert(source, dest, **kwargs)
@@ -188,7 +188,7 @@ def test_real_cli_convert_and_mutate_opt_in(tmp_path):
     cli = CliRunner()
     for operation in ('convert', 'mutate'):
         dest = tmp_path / f'cli-{operation}.ome.tif'
-        args = [operation, str(source), '-o', str(dest), '--type', 'ome_tiff',
+        args = [operation, str(source), '-o', str(dest), '--input-format', 'ome_tiff',
                 '--compression', 'Uncompressed', '--tile-size', '16',
                 '--pyramid-levels', '0', '--preserve-rois']
         if operation == 'mutate':

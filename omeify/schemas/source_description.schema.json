@@ -4,7 +4,7 @@
   "type": "object", "additionalProperties": false,
   "required": ["schema", "images", "backing_paths", "unavailable"],
   "properties": {
-    "schema": {"const": "omeify.source/1"},
+    "schema": {"const": "omeify.source/2"},
     "images": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/image"}},
     "backing_paths": {"type": "array", "items": {"type": "string"}},
     "unavailable": {
@@ -45,12 +45,12 @@
     },
     "image": {
       "type": "object", "additionalProperties": false,
-      "required": ["series", "name", "input_type", "image_type", "axes", "shape", "dtype",
+      "required": ["series", "name", "input_format", "image_type", "axes", "shape", "dtype",
                    "channel_names", "pixel_size", "levels", "z", "t", "focus_offsets_nm"],
       "properties": {
         "series": {"type": "integer", "minimum": 0}, "name": {"type": ["string", "null"]},
-        "input_type": {"$ref": "report_common.schema.json#/$defs/conversion_options/properties/input_type"},
-        "image_type": {"enum": ["multichannel", "rgb", "label"]},
+        "input_format": {"$ref": "report_common.schema.json#/$defs/input_format"},
+        "image_type": {"$ref": "report_common.schema.json#/$defs/image_type"},
         "axes": {"enum": ["YXS", "YX", "CYX"]}, "shape": {"$ref": "#/$defs/shape"},
         "dtype": {"type": "string"}, "channel_names": {"type": "array", "minItems": 1, "items": {"type": "string"}},
         "pixel_size": {"$ref": "#/$defs/size"}, "levels": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/level"}},

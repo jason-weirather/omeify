@@ -1,19 +1,40 @@
 # Reports and terminal output
 
-Omeify 0.22 keeps full library reports while making routine image-writing CLI
-output compact. This is a pre-1.0 contract cleanup, not a compatibility alias layer.
-Both storage formats use the common Image API and explicit geometry model.
-The current hardening pass does not change pixel arithmetic or storage defaults;
-it tightens interpretation/metadata checks and makes inspection scope explicit.
+## Input formats and image types in 0.31
 
-## Logical images (0.27)
+The operation report identifies the resolved format and the input image type.
+For example, a QPTIFF can report `qptiff` with `rgb` or with `multichannel`.
+Choosing `auto` still records the detected format. Select fields by the
+report's `schema` identifier.
+
+| Report | Format field | Input image type field |
+|---|---|---|
+| `omeify.source/2` | `images[i].input_format` | `images[i].image_type` |
+| `omeify.convert/3`, `omeify.mutate/3` | `options.input_format` | `input_file.image_type` |
+| `omeify.dataset_operation/2` | `input.input_format` | `input.image_type` |
+| `omeify.crop/7`, `omeify.extract_rgb/2` | `input_format` | `image_type` |
+
+For RGB extraction, `image_type` is `multichannel` because the input contains
+separate intensity channels. The output is RGB. For 2D conversion and
+mutation, use `options.input_format` in code and reserve
+`input_file.type_description` for display. The optional
+`options.image_type_override` replaces `options.image_type` and records
+a caller's explicit interpretation. Read `input_file.image_type` for the
+resulting interpretation, including when no override was supplied.
+
+See the [migration table](../README.md#migrating-to-031) for
+format names and the [schema inventory](#current-external-contracts) for
+packaged validators.
+
+## Logical images
 
 `omeify inspect input.tif --images --json` and
-`omeify.describe_source(path).to_dict()` produce `omeify.source/1`. Its
-`images` array contains resolved profiles, logical plane layouts, channel
-names, XY calibration, validated levels and available Z/T axes. Use
-`--series N` to limit discovery. Local `backing_paths` include manifest
-members. Paths, names and diagnostic messages can be identifying. The
+`omeify.describe_source(path).to_dict()` produce `omeify.source/2`. Its
+`images` array contains the format, image type, logical plane layout, channel
+names, XY calibration, validated levels and available Z/T axes for each image.
+Use `--series N` to limit discovery. With `--require-image-type`, all available
+images in scope must match. Local `backing_paths` include manifest members.
+Paths, names and diagnostic messages can be identifying. The
 [image guide](image_sources.md#opening-a-file) describes unavailable
 series and how to open a selection.
 
@@ -24,11 +45,11 @@ for inspecting stored pages, malformed input and unsupported layouts.
 
 OME-Zarr has its own storage and inspection records, not fabricated TIFF IFDs.
 `omeify.zarr_write/1`, `omeify.zarr_collection/1`, and `omeify.zarr_inspect/2`
-are validated by packaged schemas. Convert/mutate report version 2 selects the
-appropriate TIFF or Zarr output/verification variant. Crop version 6 supports
+are validated by packaged schemas. The convert and mutate reports select the
+appropriate TIFF or Zarr output/verification variant. The crop report supports
 polygon geometry and source-to-output channel identities; its embedded
 provenance is version 3. RGB reconstruction has an independent, versioned
-report (`omeify.extract_rgb/1`) referencing the verified single-image writer.
+report (`omeify.extract_rgb/2`) referencing the verified single-image writer.
 `miti_header` is null for Zarr, never a false claim of TIFF-header compliance.
 Input Zarr `size_bytes` is null: discovery does not traverse an entire store to
 measure it. Source selectors and physical origins are explicit. A source store
@@ -90,7 +111,7 @@ The `series` array describes the RGB whole-slide image when its geometry
 can be established. The separate `scanned_images` array follows XML document
 order and includes associated images. Its indices are for inspection only.
 For an application choosing a series, use `--images --json` to get
-`omeify.source/1` and the reader's series index.
+`omeify.source/2` and the reader's series index.
 
 The report includes the interface version, XML size, data offset and diagnostics.
 It records `raster_pixels_examined=false`. Inspection can succeed even if
@@ -115,8 +136,8 @@ statistics, paths, and timing. Keeping it explicit does not disable verification
 or change the image computation. Python workflows continue to return full reports.
 
 ```bash
-omeify convert input.ome.tif -o normalized.ome.tif --type ome_tiff -v
-omeify convert input.ome.tif -o normalized.ome.tif --type ome_tiff \
+omeify convert input.ome.tif -o normalized.ome.tif -v
+omeify convert input.ome.tif -o normalized.ome.tif \
   --output-json conversion.json
 omeify crop input.ome.tif -o regions.ome.tif --geojson regions.json \
   --output-json - > crop-report.json
@@ -131,9 +152,12 @@ report values or deidentification. JSON uses JSON escaping and preserves the val
 
 ## Generic RGB TIFF calibration
 
-Conversions with `--type tiff_rgb` include `input_file.calibration` for either
-OME-TIFF or OME-Zarr output. This record identifies the selected calibration and
-retains the original standard TIFF resolution tags:
+Plain TIFF and BigTIFF conversions include `input_file.calibration` for
+OME-TIFF and OME-Zarr output. Automatic detection and explicit
+`--input-format tiff` use the same reporting path. For a planar series
+the first usable full-resolution calibration supplies the numeric tags.
+If none is usable, the first page provides the tag record. An example
+for calibrated RGB input follows.
 
 ```json
 {
@@ -163,8 +187,7 @@ and vendor fields are not included in this record or interpreted for calibration
 The existing `input_file.pixel_size` continues to describe the usable source
 calibration, or `null` if unavailable. `options.pixel_size_override` preserves
 the caller's original values and unit, while `image.pixel_size` describes the
-normalized output. The new calibration record is an additive field for this
-input profile; the conversion report remains `omeify.convert/2`.
+normalized output.
 
 ## Current external contracts
 
@@ -174,17 +197,17 @@ References resolve against packaged resources, never by fetching their `$id` URL
 
 | Schema resource | Product / current identifier |
 |---|---|
-| `source_description.schema.json` | Logical image discovery (`omeify.source/1`) |
+| `source_description.schema.json` | Logical image discovery (`omeify.source/2`) |
 | `dataset_write_report.schema.json` | Explicit complete/ranged stack writer: `omeify.dataset_write/1` |
-| `dataset_operation_report.schema.json` | Explicit stack convert/mutate: `omeify.dataset_operation/1` |
+| `dataset_operation_report.schema.json` | Explicit stack convert/mutate: `omeify.dataset_operation/2` |
 | `ome_zarr_dataset_profile.schema.json` | Canonical TCZYX NGFF 0.5 stack attributes, distinct from 2D profile |
 | `stack_geometry.schema.json` | Linked intrinsic Z/T origins: `omeify.stack_geometry/1` |
 | `write_report.schema.json` | Single image or temporary writer: `omeify.write/1` |
 | `multi_series_report.schema.json` | Named heterogeneous images, including `concat`: `omeify.multi_series/1` |
-| `conversion_report.schema.json` | Conversion: `omeify.convert/2` |
-| `mutation_report.schema.json` | Integer or float32 precision mutation: `omeify.mutate/2` |
-| `crop_report.schema.json` | Crop export, including nested writer reports: `omeify.crop/6` |
-| `rgb_extraction_report.schema.json` | RGB plane reconstruction with explicit conversion policy: `omeify.extract_rgb/1` |
+| `conversion_report.schema.json` | Conversion: `omeify.convert/3` |
+| `mutation_report.schema.json` | Integer or float32 precision mutation: `omeify.mutate/3` |
+| `crop_report.schema.json` | Crop export, including nested writer reports: `omeify.crop/7` |
+| `rgb_extraction_report.schema.json` | RGB plane reconstruction with explicit conversion policy: `omeify.extract_rgb/2` |
 | `crop_provenance.schema.json` | Embedded crop geometry/provenance: `omeify.crop_provenance/3` |
 | `tiff_inspection.schema.json` | TIFF inspection: `schema_version="4.2"` |
 | `ndpis_inspection.schema.json` | Hamamatsu image set and member inspection: `omeify.ndpis_inspect/1` |
@@ -240,9 +263,10 @@ Channel-rename mapping keys in JSON-compatible reports are strings, including in
 Python's input API still accepts integer index keys with the explicit index mode.
 
 The 0.21 cleanup introduced crop report version 3, version 4 added Zarr
-collection support, version 5 added ordered source-to-output `channel_mapping`,
-and **current output is version 6** for polygon geometry masking, fill policy and
-padding. Embedded crop provenance is now `omeify.crop_provenance/3` to capture
+collection support and version 5 added ordered source-to-output `channel_mapping`.
+Version 6 added polygon geometry masking, fill policy and padding. Version 7
+records the input format and image type. Embedded crop provenance remains
+`omeify.crop_provenance/3` to capture
 the same settings and per-ROI geometry digests. Old reports are not silently
 rewritten into current schemas.
 
@@ -422,8 +446,10 @@ can contain identifying information, and pixels are not screened for burned-in t
 ## Z/T dataset operation reports
 
 Dataset conversions (including automatic full-series selection) and scoped stack
-mutations return `omeify.dataset_operation/1`, containing the selected half-open Z/T ranges, an `omeify.dataset_write/1` writer report and any
-fixed whole-stack mutation mapping. Ordinary 2D operation schemas are unchanged.
+mutations return `omeify.dataset_operation/2`, containing the selected half-open
+Z/T ranges, an `omeify.dataset_write/1` writer report and any fixed whole-stack
+mutation mapping. See [input formats and image types](#input-formats-and-image-types-in-031)
+for the corresponding 2D report fields.
 The operation report's optional `input.z_spacing_policy` is `source`, `override`,
 `ordinal`, or `not_applicable`; the writer report independently contains the
 actual canonical `image.z_spacing_um` value or null. The separate optional
@@ -443,7 +469,7 @@ See [Z/T source sessions](z_t_support.md) for implementation and validation limi
 `convert` and `mutate` record an optional ordered `options.channel_mapping`
 for explicit `channels=` / `--channel` / `--named-channel` selection in both TIFF
 and Zarr 2D reports. Whole-stack workflows use optional `input.channel_mapping`
-in `omeify.dataset_operation/1`. Each entry records original `source_index` and
+in `omeify.dataset_operation/2`. Each entry records original `source_index` and
 `source_name` plus sequential `output_index` and `output_name`, matching the
 established crop mapping. Existing reports without a selection keep their
 previous structure, and no report schema identifier changes for these optional

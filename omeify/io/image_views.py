@@ -26,6 +26,8 @@ class BorrowedSource(ImageSource):
         for image in self._parents:
             image._ensure_open()
         self._sessions = tuple(image._generation for image in self._parents)
+        if len(self._parents) == 1:
+            self._input_format = self._parents[0].input_format
 
     @property
     def is_open(self) -> bool:

@@ -74,7 +74,7 @@ def test_normalize_all_versions_through_convert(tmp_path, version):
     root.attrs["secret_patient"] = "should-not-escape"
     root["0"].attrs["private"] = "should-not-escape"
     root.store.close()
-    report = convert(source, tmp_path / "normalized", input_type="ome_zarr",
+    report = convert(source, tmp_path / "normalized", input_format="ome_zarr",
                      output_format="ome_zarr", tile_size=16, max_workers=2,
                      rename_channels={0: "DAPI"}, rename_channels_by="index")
     validate_report(report, "conversion_report.schema.json")
@@ -87,7 +87,7 @@ def test_normalize_all_versions_through_convert(tmp_path, version):
     for p in (tmp_path / "normalized").rglob("*.json"):
         assert "should-not-escape" not in p.read_text()
     with pytest.raises(FileExistsError):
-        convert(source, tmp_path / "normalized", input_type="ome_zarr", output_format="ome_zarr")
+        convert(source, tmp_path / "normalized", input_format="ome_zarr", output_format="ome_zarr")
 
 
 @pytest.mark.parametrize("dtype", ["uint8", "uint16", "uint32", "int8", "int16", "int32", "float32", "float64"])
@@ -208,12 +208,12 @@ def test_intensity_and_precision_mutations_reuse_math(tmp_path):
     p = tmp_path / "source"
     data = np.linspace(0, 4095, 2*33*47, dtype="float32").reshape(2,33,47)
     fixture(p, data=data)
-    report = mutate(p, tmp_path / "int", input_type="ome_zarr", output_format="ome_zarr",
+    report = mutate(p, tmp_path / "int", input_format="ome_zarr", output_format="ome_zarr",
                     dtype="uint16", range_mode="preserve", tile_size=16)
     validate_report(report, "mutation_report.schema.json")
     with OMEZarrReader(tmp_path / "int") as im:
         np.testing.assert_array_equal(im.asarray(), np.rint(data).astype("uint16"))
-    report = mutate(p, tmp_path / "float", input_type="ome_zarr", output_format="ome_zarr",
+    report = mutate(p, tmp_path / "float", input_format="ome_zarr", output_format="ome_zarr",
                     float32_mantissa_bits=11, tile_size=16)
     from omeify.io._writer.precision import round_float32_mantissa
     with OMEZarrReader(tmp_path / "float") as im:
@@ -229,13 +229,13 @@ def test_collection_crop_shatter_and_temporary_writer(tmp_path):
            [[[x,2],[x+20,2],[x+20,23],[x,23],[x,2]]]}}
         for n,x in [("left",1),("right",27),("left",49)]]}
     out = tmp_path / "rois"
-    r = crop(source,out,input_type="ome_zarr",output_format="ome_zarr",geojson=geo,tile_size=16)
+    r = crop(source,out,input_format="ome_zarr",output_format="ome_zarr",geojson=geo,tile_size=16)
     validate_report(r,"crop_report.schema.json")
     for i, x in enumerate((1,27,49)):
         with OMEZarrReader(out,series=i) as im:
             np.testing.assert_array_equal(im.asarray(), data[:,2:23,x:x+20])
             assert im.origin_yx == (12.45, -9.5+x*.5)
-    r = crop(source,tmp_path / "split.ome.zarr",input_type="ome_zarr",output_format="ome_zarr",
+    r = crop(source,tmp_path / "split.ome.zarr",input_format="ome_zarr",output_format="ome_zarr",
              geojson=geo,shatter="by_name",tile_size=16)
     assert len(r["outputs"]) == 2
     with OMEZarrReader(source) as im, TemporaryOMEZarrWriter(tile_size=16) as writer:
@@ -251,7 +251,7 @@ def test_zarr_crop_channel_selection_and_renaming_roundtrip(tmp_path, version):
     data, _, _ = fixture(source, version=version, levels=1)
     output = tmp_path / "selected.ome.zarr"
     report = crop(
-        source, output, input_type="ome_zarr", output_format="ome_zarr",
+        source, output, input_format="ome_zarr", output_format="ome_zarr",
         bounds=(7, 9, 39, 41), channels=[("Marker 2", "Sox10"), 0], tile_size=16,
     )
     assert report["channel_mapping"] == [
@@ -277,7 +277,7 @@ def test_zarr_crop_channel_selection_and_renaming_roundtrip(tmp_path, version):
 ])
 def test_cli_workflows(tmp_path, args):
     fixture(tmp_path / "source",data=np.ones((2,33,47),dtype="float32"))
-    result = CliRunner().invoke(main, [*args,str(tmp_path / "source"),"--type","ome_zarr",
+    result = CliRunner().invoke(main, [*args,str(tmp_path / "source"),"--input-format","ome_zarr",
                                       "-o",str(tmp_path / "out"),"--tile-size","16"])
     assert result.exit_code == 0, result.output
     assert "Wrote" in result.output
@@ -312,12 +312,12 @@ def test_missing_metadata_and_array_dimensions_fail(tmp_path):
 def test_source_and_destination_tree_protection(tmp_path):
     p=tmp_path / "a";fixture(p)
     with pytest.raises(ValueError,match="overlap"):
-        convert(p,p/"bad",input_type="ome_zarr",output_format="ome_zarr")
+        convert(p,p/"bad",input_format="ome_zarr",output_format="ome_zarr")
     result=CliRunner().invoke(main,["inspect",str(p),"-o",str(p/"zarr.json")])
     assert result.exit_code != 0
     (tmp_path/"alias").symlink_to(p,target_is_directory=True)
     with pytest.raises((ValueError,FileExistsError)):
-        convert(p,tmp_path/"alias",input_type="ome_zarr",output_format="ome_zarr")
+        convert(p,tmp_path/"alias",input_format="ome_zarr",output_format="ome_zarr")
 
 
 def test_publication_never_replaces_racing_destination(tmp_path):

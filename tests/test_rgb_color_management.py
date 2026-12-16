@@ -192,7 +192,7 @@ def test_convert_crop_concat_cli_remain_color_managed(tmp_path):
     }, iccprofile=foreign)
     output = tmp_path / "convert.ome.tif"
     cli = CliRunner().invoke(main, ["convert", str(src), "-o", str(output),
-                                    "--type", "ome_tiff", "--compression", "Uncompressed"])
+                                    "--input-format", "ome_tiff", "--compression", "Uncompressed"])
     assert cli.exit_code == 0, cli.output
     target = tmp_path / "crop.ome.tif"
     crop(src, target, bounds=(2, 3, 20, 23), compression="Uncompressed")
@@ -220,7 +220,7 @@ def test_foreign_zarr_icc_is_normalized_on_tiff_export(tmp_path):
     attrs["omeify"]["icc_profile_base64"] = base64.b64encode(foreign).decode("ascii")
     root.attrs.update(attrs)
     root.store.close()
-    report = convert(source, target, input_type="ome_zarr", compression="Uncompressed",
+    report = convert(source, target, input_format="ome_zarr", compression="Uncompressed",
                      tile_size=16, pyramid_levels=0)
     check_color_report(report["image"]["color_management"], converted=True)
     with tifffile.TiffFile(target) as output:

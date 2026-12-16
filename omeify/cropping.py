@@ -21,8 +21,10 @@ from .io.ome_tiff_writer import JPEGSubsampling
 from .io.ome_zarr.store import is_remote, location
 from .io.output import OutputFormat, image_writer
 from .io.pixel_size import PixelSize
-from .io.resolution import resolve_input_type
-from .io.source_reader import InputSelection, source_reader
+from .io.resolution import resolve_input_format
+from .io.formats import InputSelection
+from .io.source_reader import open_image
+from .io.spec import ImageType
 from .path_safety import paths_overlap
 from .regions import (
     MAX_GEOJSON_CHARS,
@@ -38,7 +40,6 @@ from .roi_raster import MaskBackground, geometry_crop, mask_fill_value
 from .workflow import (
     ChannelRenameMapping,
     RenameChannelsBy,
-    apply_channel_renames,
     validate_channel_rename_mapping,
 )
 
@@ -79,11 +80,12 @@ def crop(
     input_path: str | Path, output_path: str | Path, *,
     bounds: Sequence[int] | None = None,
     geojson: Mapping[str, Any] | list[Any] | str | Path | None = None,
-    input_type: InputSelection = "auto", series: int = 0,
+    input_format: InputSelection = "auto", series: int = 0,
+    require_image_type: ImageType | None = None,
     output_format: OutputFormat = "ome_tiff", group: str = "",
     z: int | None = None, t: int | None = None, image_type: str | None = None,
     intrinsic_only: bool = False, storage_options: dict | None = None,
-    shatter: ShatterMode | None = None, clip: bool = False, labels: bool = False,
+    shatter: ShatterMode | None = None, clip: bool = False,
     mask_background: MaskBackground = "auto", padding: int = 0,
     pad_outside: bool = False,
     pixel_size: PixelSize | None = None, channel_name_field: str | None = None,
@@ -131,17 +133,13 @@ def crop(
     channels is literal 1.0, not a normalized display value.
     """
     series = integer(series, "series")
-    if any(not isinstance(v, bool) for v in (clip, labels, overwrite, pad_outside)):
-        raise TypeError("clip, labels, overwrite, and pad_outside must be booleans")
+    if any(not isinstance(v, bool) for v in (clip, overwrite, pad_outside)):
+        raise TypeError("clip, overwrite, and pad_outside must be booleans")
     padding = integer(padding, "padding")
     if clip and pad_outside:
         raise ValueError("clip and pad_outside are mutually exclusive")
     if mask_background not in ("auto", "black", "white", "keep"):
         raise ValueError("mask_background must be auto, black, white, or keep")
-    if labels:
-        if image_type not in {None, "label"}:
-            raise ValueError("labels=True conflicts with image_type")
-        image_type = "label"
     if pixel_size is not None and not isinstance(pixel_size, PixelSize):
         raise TypeError("pixel_size must be a PixelSize")
     requests = _channel_requests(channels)
@@ -154,20 +152,20 @@ def crop(
     regions = parse_regions(document)
     outputs = group_outputs(regions, output_path, shatter=shatter, output_format=output_format)
     index_width = max(2, len(str(len(regions))))
-    input_type = resolve_input_type(source_path, input_type=input_type, series=series)
-    reader = source_reader(
-        source_path, input_type=input_type, series=series, channel_name_field=channel_name_field,
+    input_format = resolve_input_format(source_path, input_format=input_format)
+    reader = open_image(
+        source_path, input_format=input_format, series=series,
+        channel_name_field=channel_name_field, require_image_type=require_image_type,
         group=group, z=z, t=t, image_type=image_type, intrinsic_only=intrinsic_only,
         storage_options=storage_options,
     )
-    if labels and channel_name_field is not None:
-        raise ValueError("channel_name_field is only valid for qptiff_fusion input")
     with reader:
+        resolved_type = reader.image_type
         # Record the actual selected plane, including implicit singleton indices.
         # Group is the caller's selected Zarr context; the series identifies its
         # declared image within that group. Other source types have no group.
         selection = {
-            "source_group": group if input_type == "ome_zarr" else None,
+            "source_group": group if input_format == "ome_zarr" else None,
             "source_z": (reader.plane_selection.z if reader.plane_selection is not None
                          else None),
             "source_t": (reader.plane_selection.t if reader.plane_selection is not None
@@ -315,6 +313,7 @@ def crop(
                     results.append({"path": str(writer.path), "regions": roi_records,
                                     "write_report": write_report})
     report = {"input_path": str(source_path), "source_series": series, **selection,
+            "input_format": input_format, "image_type": resolved_type,
             "output_path": str(output_path), "shatter": shatter, "clip": clip,
             "crop_mode": ("bounding_rectangle" if mask_background == "keep"
                           else "polygon_mask"),

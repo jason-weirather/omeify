@@ -213,7 +213,7 @@ def test_fusion_reader_reports_missing_calibration_and_convert_accepts_override(
         convert(
             source,
             output,
-            input_type="qptiff_fusion",
+            input_format="qptiff",
             compression="Uncompressed",
             tile_size=16,
             pyramid_levels=0,
@@ -222,7 +222,7 @@ def test_fusion_reader_reports_missing_calibration_and_convert_accepts_override(
     report = convert(
         source,
         output,
-        input_type="qptiff_fusion",
+        input_format="qptiff",
         pixel_size=PixelSize(0.51, 0.51, "µm"),
         compression="Uncompressed",
         tile_size=16,
@@ -297,7 +297,7 @@ def test_fusion_reader_rejects_inconsistent_pixel_sizes(tmp_path: Path) -> None:
         convert(
             source,
             output,
-            input_type="qptiff_fusion",
+            input_format="qptiff",
             compression="Uncompressed",
             tile_size=16,
             pyramid_levels=0,
@@ -321,7 +321,7 @@ def test_fusion_conversion_profile_preserves_source_fields_but_writes_selected_n
     report = convert(
         source,
         output,
-        input_type="qptiff_fusion",
+        input_format="qptiff",
         channel_name_field="biomarker",
         compression="Uncompressed",
         tile_size=16,
@@ -348,7 +348,7 @@ def test_python_channel_renames_require_explicit_mode_and_support_indices(
         convert(
             source,
             output,
-            input_type="ome_tiff",
+            input_format="ome_tiff",
             rename_channels={"A": "Alpha"},
             compression="Uncompressed",
             tile_size=16,
@@ -358,7 +358,7 @@ def test_python_channel_renames_require_explicit_mode_and_support_indices(
     report = convert(
         source,
         output,
-        input_type="ome_tiff",
+        input_format="ome_tiff",
         rename_channels={0: "Alpha", 2: "Gamma"},
         rename_channels_by="index",
         compression="Uncompressed",
@@ -371,7 +371,7 @@ def test_python_channel_renames_require_explicit_mode_and_support_indices(
         convert(
             source,
             tmp_path / "bad.ome.tif",
-            input_type="ome_tiff",
+            input_format="ome_tiff",
             rename_channels={0: "Alpha", "B": "Beta"},  # type: ignore[dict-item]
             rename_channels_by="index",
             compression="Uncompressed",
@@ -385,7 +385,7 @@ def test_python_channel_renames_require_explicit_mode_and_support_indices(
         convert(
             duplicate_source,
             tmp_path / "duplicate-output.ome.tif",
-            input_type="ome_tiff",
+            input_format="ome_tiff",
             rename_channels={"A": "Alpha"},
             rename_channels_by="name",
             compression="Uncompressed",
@@ -406,7 +406,7 @@ def test_cli_channel_rename_json_by_name_and_index(tmp_path: Path, mode, mapping
     mapping_path.write_text(json.dumps(mapping), encoding="utf-8")
     output = tmp_path / "renamed.ome.tif"
     result = CliRunner().invoke(main, [
-        "convert", str(source), "--output", str(output), "--type", "ome_tiff",
+        "convert", str(source), "--output", str(output), "--input-format", "ome_tiff",
         "--rename-channels-json", str(mapping_path), "--rename-channels-by", mode,
         "--compression", "Uncompressed", "--tile-size", "16", "--pyramid-levels", "0",
     ])
@@ -430,7 +430,7 @@ def test_cli_rejects_missing_malformed_and_mixed_channel_rename_modes(tmp_path: 
             str(source),
             "--output",
             str(tmp_path / "missing.ome.tif"),
-            "--type",
+            "--input-format",
             "ome_tiff",
             "--rename-channels-json",
             str(mapping),
@@ -446,7 +446,7 @@ def test_cli_rejects_missing_malformed_and_mixed_channel_rename_modes(tmp_path: 
             str(source),
             "--output",
             str(tmp_path / "mixed-index.ome.tif"),
-            "--type",
+            "--input-format",
             "ome_tiff",
             "--rename-channels-json",
             str(mapping),
@@ -469,7 +469,7 @@ def test_cli_rejects_missing_malformed_and_mixed_channel_rename_modes(tmp_path: 
             str(numeric_source),
             "--output",
             str(numeric_output),
-            "--type",
+            "--input-format",
             "ome_tiff",
             "--rename-channels-json",
             str(numeric_name),
@@ -600,8 +600,8 @@ def test_fusion_cli_profile_and_subcommand_only_policy(tmp_path: Path) -> None:
             str(source),
             "--output",
             str(output),
-            "--type",
-            "qptiff_fusion",
+            "--input-format",
+            "qptiff",
             "--channel-name-field",
             "name",
             "--compression",
@@ -620,8 +620,8 @@ def test_fusion_cli_profile_and_subcommand_only_policy(tmp_path: Path) -> None:
         [
             str(source),
             str(tmp_path / "old.ome.tif"),
-            "--type",
-            "qptiff_fusion",
+            "--input-format",
+            "qptiff",
         ],
     )
     assert old_form.exit_code != 0
@@ -696,7 +696,7 @@ def test_convert_normalizes_source_ome_physical_size_to_micrometers(
     report = convert(
         source,
         output,
-        input_type="ome_tiff",
+        input_format="ome_tiff",
         compression="Uncompressed",
         tile_size=16,
         pyramid_levels=0,
@@ -719,7 +719,7 @@ def test_ome_tiff_input_is_rewritten_to_minimized_miti_contract(tmp_path: Path) 
     report = convert(
         source,
         output,
-        input_type="ome_tiff",
+        input_format="ome_tiff",
         compression="Uncompressed",
         tile_size=16,
         pyramid_levels=0,
@@ -757,7 +757,7 @@ def test_ome_tiff_normalization_can_supply_missing_pixel_size_explicitly(
         convert(
             source,
             output,
-            input_type="ome_tiff",
+            input_format="ome_tiff",
             compression="Uncompressed",
             tile_size=16,
             pyramid_levels=0,
@@ -766,7 +766,7 @@ def test_ome_tiff_normalization_can_supply_missing_pixel_size_explicitly(
     report = convert(
         source,
         output,
-        input_type="ome_tiff",
+        input_format="ome_tiff",
         pixel_size=PixelSize(0.75, 0.8, "µm"),
         compression="Uncompressed",
         tile_size=16,
@@ -804,7 +804,7 @@ def test_ome_tiff_missing_physical_size_falls_back_to_tiff_resolution_with_warni
     report = convert(
         source,
         output,
-        input_type="ome_tiff",
+        input_format="ome_tiff",
         compression="Uncompressed",
         tile_size=16,
         pyramid_levels=0,
@@ -845,7 +845,7 @@ def test_partial_ome_pixel_size_requires_explicit_conversion_override(tmp_path: 
         convert(
             source,
             output,
-            input_type="ome_tiff",
+            input_format="ome_tiff",
             compression="Uncompressed",
             tile_size=16,
             pyramid_levels=0,
@@ -855,7 +855,7 @@ def test_partial_ome_pixel_size_requires_explicit_conversion_override(tmp_path: 
     report = convert(
         source,
         output,
-        input_type="ome_tiff",
+        input_format="ome_tiff",
         pixel_size=PixelSize(0.75, 0.8, "µm"),
         compression="Uncompressed",
         tile_size=16,

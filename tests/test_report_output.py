@@ -37,7 +37,7 @@ def link(source: Path, destination: Path, kind: str) -> Path:
 
 
 def arguments(command: str, source: Path, output: Path) -> list[str]:
-    result = [command, str(source), "-o", str(output), "--type", "ome_tiff"]
+    result = [command, str(source), "-o", str(output), "--input-format", "ome_tiff"]
     if command == "mutate":
         result += ["--dtype", "uint16"]
     elif command == "crop":

@@ -96,6 +96,8 @@ class IsyntaxSource(ImageSource):
     """One WSI. Label and macro objects are inventory, outside the series axis."""
     z = t = None
 
+    _input_format = "isyntax"
+
     def __init__(self, path: str | Path, *, series: int = 0,
                  cache_bytes: int = DEFAULT_CACHE_BYTES) -> None:
         super().__init__()
@@ -205,7 +207,7 @@ class IsyntaxSource(ImageSource):
 
 class IsyntaxReader(PlaneReaderMixin, FileImage, RGBImage):
     """Read the Philips whole-slide RGB raster in level-local coordinates."""
-    input_type_description = "Philips iSyntax"
+    input_format_description = "Philips iSyntax"
 
     def __init__(self, path: str | Path, *, series: int = 0,
                  cache_bytes: int = DEFAULT_CACHE_BYTES) -> None:

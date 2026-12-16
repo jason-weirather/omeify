@@ -9,6 +9,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Self
 
+from .formats import InputFormat
+
 
 class _SourceSession:
     """Open/close/context/generation semantics shared by independent source APIs.
@@ -19,6 +21,7 @@ class _SourceSession:
     validation rolls back the acquisition without advancing the session token.
     """
 
+    _input_format: InputFormat | None = None
     _closed_message = "Source is closed; use 'with' or open()"
     _context_label = "source"
 

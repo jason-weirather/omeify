@@ -162,6 +162,7 @@ class NDPISource(TiffSource):
             raise TypeError("pixel_size must be PixelSize")
         self.pixel_size_override = pixel_size
         self.manifest = manifest
+        self._input_format = "ndpis" if manifest else "ndpi"
         self._requested_z = None if z is None else integer(z, "z")
         self.files = ()
         self._members = ()

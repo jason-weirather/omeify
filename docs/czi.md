@@ -1,6 +1,6 @@
 # CZI input (0.25)
 
-CZI is a normal input profile, backed by [`czifile`](https://github.com/cgohlke/czifile).
+CZI is a standard input format backed by [`czifile`](https://github.com/cgohlke/czifile).
 The parser is pure Python under BSD-3-Clause and uses the same NumPy/imagecodecs
 stack as TIFF. A normal Omeify installation includes it; there is no `czi` extra,
 Java requirement, or vendor SDK. Omeify remains Apache-2.0. CZI is read-only;
@@ -15,17 +15,17 @@ source revision is the compatibility checkpoint for Python 3.11 / NumPy 1.x.
 
 ```bash
 omeify inspect image.czi
-omeify convert image.czi --type czi -o image.ome.tif
-omeify convert image.czi --type czi --series 1 \
+omeify convert image.czi -o image.ome.tif
+omeify convert image.czi --series 1 \
     --output-format ome_zarr -o scene-1.ome.zarr
 ```
 
-Inspection checks the CZI magic header, not the filename extension. Conversion,
-crop, mutation, RGB extraction, and Python source construction retain explicit
-format selection. `--type czi` uses the same selection and streaming writers as
-other input profiles. `convert` retains the complete selected scene's Z/T extent
-unless `--z-index` or `--t-index` explicitly selects a plane. `--series` selects
-one scene; it does not concatenate scenes into a new canvas.
+Omeify recognizes a CZI by its header. To check that the selected scene is
+RGB, use `--require-image-type rgb`. To select the CZI reader explicitly,
+use `--input-format czi` (`input_format="czi"` in Python).
+`convert` retains the selected scene's complete Z/T extent unless
+`--z-index` or `--t-index` explicitly selects a plane. Use `--series`
+to choose one scene. Each scene has its own canvas.
 
 For an ordinary 2D acquisition:
 
@@ -42,7 +42,7 @@ For a stack with Z and T axes:
 ```python
 from omeify import open_dataset
 
-with open_dataset("stack.czi", input_type="czi", series=0) as dataset:
+with open_dataset("stack.czi", input_format="czi", series=0) as dataset:
     print(dataset.axes, dataset.shape)
     print(dataset.axis_info("Z"), dataset.axis_info("T"))
     with dataset.plane(z=0, t=0) as plane:

@@ -25,7 +25,7 @@ def test_lossless_workflow(slide, tmp_path, fmt, suffix):
     options = {"compression": "Deflate"} if fmt == "ome_tiff" else {}
     report = omeify.convert(slide, output, output_format=fmt, tile_size=128,
                             pyramid_levels=1, **options)
-    assert report["options"]["input_type"] == "isyntax"
+    assert report["options"]["input_format"] == "isyntax"
     assert report["input_file"]["byte_order"] == "not_applicable"
     expected = np.zeros((482, 982, 3), dtype=np.uint8)
     expected[:, 503:] = 255
@@ -35,7 +35,7 @@ def test_lossless_workflow(slide, tmp_path, fmt, suffix):
         np.testing.assert_array_equal(image.asarray(), expected)
 
     region = tmp_path / f"region.ome.{suffix}"
-    omeify.crop(slide, region, bounds=(477, 216, 564, 275), input_type="isyntax",
+    omeify.crop(slide, region, bounds=(477, 216, 564, 275), input_format="isyntax",
                 output_format=fmt, pyramid_levels=0, **options)
     with omeify.open_image(region) as image:
         np.testing.assert_array_equal(image.asarray(), expected[216:275, 477:564])

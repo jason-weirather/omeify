@@ -259,7 +259,7 @@ def test_mutate_uses_shared_writer_through_dtype_transform_adapter(
     report = mutation_module.mutate(
         source,
         output,
-        input_type="ome_tiff",
+        input_format="ome_tiff",
         dtype="uint16",
         range_mode="full",
         compression="Uncompressed",
@@ -290,7 +290,7 @@ def test_cli_verbose_levels(tmp_path: Path, monkeypatch, verbose: int) -> None:
     monkeypatch.setattr("omeify.cli.convert", fake_convert)
     result = CliRunner().invoke(main, [
         "convert", str(source), "--output", str(tmp_path / "output.ome.tif"),
-        "--type", "ome_tiff", "--pixel-size-x", "0.5", "--pixel-size-y", "0.5",
+        "--input-format", "ome_tiff", "--pixel-size-x", "0.5", "--pixel-size-y", "0.5",
         "--output-json", str(report_path), *(["--verbose"] * verbose),
     ])
     assert result.exit_code == 0, result.output

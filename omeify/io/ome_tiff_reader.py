@@ -14,7 +14,7 @@ from .read_cache import DEFAULT_CACHE_BYTES
 class OMETiffReader(PlaneReaderMixin, FileImage, MultichannelImage):
     """Open one OME-TIFF intensity or RGB series; common Image methods do all reads."""
 
-    input_type_description = "OME-TIFF"
+    input_format_description = "OME-TIFF"
 
     def __init__(self, path: str | Path, *, series: int = 0, z=None, t=None,
                  cache_bytes=DEFAULT_CACHE_BYTES) -> None:
@@ -24,7 +24,7 @@ class OMETiffReader(PlaneReaderMixin, FileImage, MultichannelImage):
 class OMETiffLabelReader(PlaneReaderMixin, FileImage, LabelImage):
     """Explicit categorical interpretation of one integer OME-TIFF series."""
 
-    input_type_description = "OME-TIFF labels"
+    input_format_description = "OME-TIFF labels"
 
     def __init__(
         self, path: str | Path, *, series: int = 0, background_label: int = 0, z=None, t=None,

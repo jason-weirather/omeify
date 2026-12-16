@@ -154,7 +154,7 @@ def test_scn_profile_rejects_bad_metadata_without_writing(tmp_path, error, kwarg
     dest = tmp_path / "untouched.ome.tif"
     dest.write_bytes(b"KEEP")
     with pytest.raises(ValueError, match=error):
-        with source_reader(source, input_type="scn_he", series=1):
+        with source_reader(source, input_format="scn", series=1):
             pass
     assert dest.read_bytes() == b"KEEP"
 
@@ -163,7 +163,7 @@ def test_wrong_vendor_profile_does_not_accept_scn(tmp_path):
     source = tmp_path / "versa.scn"
     _source(source, jpeg=False)
     with pytest.raises(ValueError, match="Aperio"):
-        with source_reader(source, input_type="svs"):
+        with source_reader(source, input_format="svs"):
             pass
 
 
@@ -191,8 +191,8 @@ def test_scn_convert_default_jpeg_and_explicit_lossless(tmp_path):
     path = tmp_path / "leica.scn"
     _source(path, jpeg=True)
     jpeg_out = tmp_path / "normalized.ome.tif"
-    report = convert(path, jpeg_out, input_type="scn_he", series=1)
-    assert report["options"]["input_type"] == "scn_he"
+    report = convert(path, jpeg_out, input_format="scn", series=1)
+    assert report["options"]["input_format"] == "scn"
     assert report["options"]["compression"] == "JPEG"
     assert report["options"]["jpeg_quality"] == 90
     assert report["options"]["jpeg_subsampling"] == "422"
@@ -208,7 +208,7 @@ def test_scn_convert_default_jpeg_and_explicit_lossless(tmp_path):
         assert b"PRIVATE_BARCODE_SENTINEL" not in jpeg_out.read_bytes()
         assert b"PRIVATE_DETAIL_NAME" not in jpeg_out.read_bytes()
     lossless_out = tmp_path / "lossless.ome.tif"
-    convert(path, lossless_out, input_type="scn_he", series=1, compression="Deflate")
+    convert(path, lossless_out, input_format="scn", series=1, compression="Deflate")
     with LeicaSCNHEReader(path, series=1) as input_image, OMETiffReader(lossless_out) as output:
         np.testing.assert_array_equal(output.asarray(), input_image.asarray())
         assert output.origin_yx == input_image.origin_yx
@@ -220,7 +220,7 @@ def test_scn_cli_default_and_crop_routing(tmp_path):
     _source(source, jpeg=True)
     target = tmp_path / "overview.ome.tif"
     result = CliRunner().invoke(main, [
-        "convert", str(source), "--type", "scn_he", "--series", "0",
+        "convert", str(source), "--input-format", "scn", "--series", "0",
         "--output", str(target), "--no-overwrite",
     ])
     assert result.exit_code == 0, result.output
@@ -229,7 +229,7 @@ def test_scn_cli_default_and_crop_routing(tmp_path):
         assert image.pixel_size.x == 4
     cropped = tmp_path / "cropped.ome.tif"
     result = CliRunner().invoke(main, [
-        "crop", str(source), "--type", "scn_he", "--series", "1",
+        "crop", str(source), "--input-format", "scn", "--series", "1",
         "--bounds", "16", "16", "96", "112", "--output", str(cropped),
     ])
     assert result.exit_code == 0, result.output
@@ -268,7 +268,7 @@ def test_scn_quarantines_unsupported_photometric_in_reduced_level(tmp_path, monk
     assert decoded_offsets
     output = tmp_path / "rebuilt.ome.tif"
     with pytest.warns(PyramidWarning, match="Unsupported RGB photometric.*level 1"):
-        convert(source, output, input_type="scn_he", series=1, compression="Deflate",
+        convert(source, output, input_format="scn", series=1, compression="Deflate",
                 pyramid_levels=1, tile_size=32, max_workers=1, cache_directory=tmp_path)
     with OMETiffReader(output) as rebuilt:
         assert len(rebuilt.levels) == 2

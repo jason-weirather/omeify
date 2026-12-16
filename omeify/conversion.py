@@ -21,13 +21,16 @@ from .io._writer.configuration import (
     DEFAULT_JPEG_QUALITY,
     DEFAULT_JPEG_SUBSAMPLING,
     resolve_compression_name,
+    resolve_downsample,
     resolve_tile_size,
 )
 from .io.ome_tiff_writer import JPEGSubsampling
 from .io.pixel_size import PixelSize, normalize_ome_pixel_size
-from .io.resolution import resolve_input_type
-from .io.source_reader import INPUT_TYPES, InputSelection, source_reader
-from .io.tiff_rgb_reader import TiffRGBReader
+from .io.resolution import resolve_input_format
+from .io.formats import InputSelection
+from .io.source_reader import open_image
+from .io.spec import ImageType
+from .io.plain_tiff import PlainTiffReader
 from .provenance import readable_runtime
 from .reports import complete_report
 from .io.output import OutputFormat, image_writer
@@ -50,7 +53,8 @@ def convert(
     input_path: str | Path,
     output_path: str | Path,
     *,
-    input_type: InputSelection = "auto",
+    input_format: InputSelection = "auto",
+    require_image_type: ImageType | None = None,
     series: int = 0,
     output_format: OutputFormat = "ome_tiff",
     preserve_rois: bool = False,
@@ -72,7 +76,7 @@ def convert(
     jpeg_subsampling: JPEGSubsampling = DEFAULT_JPEG_SUBSAMPLING,
     tile_size: int | None = None,
     pyramid_levels: int | None = None,
-    downsample: DownsampleMethod = "mean",
+    downsample: DownsampleMethod | None = None,
     max_workers: int | None = None,
     display_uuid: bool = True,
     software: str | None = None,
@@ -87,7 +91,7 @@ def convert(
     construction and verification to the selected output writer.
 
     ``output_format="ome_zarr"`` selects a new local NGFF 0.5 / Zarr v3 store.
-    HTTP(S) input uses ``input_type="ome_zarr"``; group/z/t select its image plane.
+    HTTP(S) input uses ``input_format="ome_zarr"``; group/z/t select its image plane.
 
     TIFF compression and tile size follow the image's type, not the input profile:
     RGB uses lossy JPEG quality 90 / 4:2:2 and 512-pixel tiles; non-RGB uses lossless
@@ -101,10 +105,10 @@ def convert(
     """
 
     series = integer(series, "series")
-    input_type = resolve_input_type(input_path, input_type=input_type, series=series)
+    input_format = resolve_input_format(input_path, input_format=input_format)
     if not isinstance(preserve_rois, bool):
         raise TypeError("preserve_rois must be bool")
-    if preserve_rois and (input_type != "ome_tiff" or output_format != "ome_tiff"):
+    if preserve_rois and (input_format != "ome_tiff" or output_format != "ome_tiff"):
         raise ValueError("--preserve-rois requires OME-TIFF input and OME-TIFF output")
 
     from .dataset_workflow import process_dataset, stack_requested
@@ -112,16 +116,18 @@ def convert(
 
     # Preserve an entire selected image unless the Z/T selectors identify
     # one 2D observation. Borrow the same open source for dataset conversion.
-    if input_type in {"ome_tiff", "ome_zarr", "czi"}:
-        with open_dataset(input_path, input_type=input_type, series=series, group=group,
+    if input_format in {"ome_tiff", "ome_zarr", "czi"}:
+        with open_dataset(input_path, input_format=input_format, series=series, group=group,
+                          require_image_type=require_image_type,
                           image_type=image_type, intrinsic_only=intrinsic_only,
                           storage_options=storage_options) as dataset:
             if stack_requested(dataset, z=z, t=t, z_range=z_range, t_range=t_range):
                 if channel_name_field is not None:
                     raise ValueError("channel_name_field does not apply to stack workflows")
+                downsample = resolve_downsample(dataset.image_type, downsample)
                 return process_dataset(input_path, output_path, opened_dataset=dataset, operation='convert',
                     preserve_rois=preserve_rois,
-                    input_type=input_type, output_format=output_format, series=series, group=group,
+                    input_format=input_format, output_format=output_format, series=series, group=group,
                     z=z, t=t, z_range=z_range, t_range=t_range,
                     image_type=image_type, intrinsic_only=intrinsic_only, storage_options=storage_options,
                     rename_channels=rename_channels, rename_channels_by=rename_channels_by,
@@ -144,16 +150,12 @@ def convert(
     input_file, output_file = validate_image_paths(
         input_path,
         output_path,
-        overwrite=overwrite, input_type=input_type, output_format=output_format,
+        overwrite=overwrite, input_format=input_format, output_format=output_format,
     )
-    if input_type not in INPUT_TYPES:
-        raise ValueError(f"Unsupported input_type {input_type!r}")
     normalized_renames, normalized_rename_mode = _validate_channel_rename_mapping(
         rename_channels,
         rename_channels_by,
     )
-    if downsample not in {"mean", "nearest"}:
-        raise ValueError("downsample must be 'mean' or 'nearest'")
     if pixel_size is not None and not isinstance(pixel_size, PixelSize):
         raise TypeError("pixel_size must be a PixelSize instance")
 
@@ -161,19 +163,20 @@ def convert(
     LOGGER.info(
         "Convert workflow: opening %s as input type %s, series %s",
         input_file,
-        input_type,
+        input_format,
         int(series),
     )
-    reader = source_reader(
+    reader = open_image(
         input_file,
-        input_type=input_type,
+        input_format=input_format,
         series=int(series),
-        channel_name_field=channel_name_field,
+        require_image_type=require_image_type, channel_name_field=channel_name_field,
         group=group, z=z, t=t, image_type=image_type, intrinsic_only=intrinsic_only,
         storage_options=storage_options,
     )
 
     with reader:
+        downsample = resolve_downsample(reader.image_type, downsample)
         preserved_rois = None
         if preserve_rois:
             from .roi_metadata import load_preserved_rois
@@ -263,13 +266,13 @@ def convert(
         )
 
         input_report = build_input_report(reader, input_file, source_pixel_size)
-        if isinstance(reader, TiffRGBReader):
+        if isinstance(reader, PlainTiffReader):
             input_report["calibration"] = {
                 "source": "explicit_override" if pixel_size is not None else "tiff_resolution",
                 "tiff_resolution": reader.tiff_resolution_tags,
                 "effective_pixel_size": list(normalize_ome_pixel_size(effective_pixel_size).to_tuple()),
             }
-        if input_type in {"ome_tiff", "ome_zarr", "czi", "ndpi", "ndpis"}:
+        if input_format in {"ome_tiff", "ome_zarr", "czi", "ndpi", "ndpis"}:
             selected_z, selected_t = reader.plane_selection.z, reader.plane_selection.t
 
     output_size = write_report["output_file"]["size_bytes"]
@@ -279,7 +282,7 @@ def convert(
     options = dict(write_report["options"])
     options.update(
         {
-            "input_type": input_type,
+            "input_format": input_format,
             "series": int(series),
             "preserve_rois": preserve_rois,
             "rename_channels": {str(key): value for key, value in normalized_renames.items()},
@@ -292,10 +295,12 @@ def convert(
 
     if channels is not None:
         options["channel_mapping"] = channel_mapping
-    if input_type in {"ome_tiff", "ome_zarr", "czi", "ndpi", "ndpis"}:
+    if input_format in {"ome_tiff", "ome_zarr", "czi", "ndpi", "ndpis"}:
         options.update(z=selected_z, t=selected_t)
-    if input_type == "ome_zarr":
-        options.update(group=group, image_type=image_type, intrinsic_only=intrinsic_only)
+    if input_format == "ome_zarr":
+        options.update(group=group, intrinsic_only=intrinsic_only)
+    if image_type is not None:
+        options["image_type_override"] = image_type
     stop_epoch = time.time()
     report: dict[str, object] = {
         "ome": write_report["ome"],

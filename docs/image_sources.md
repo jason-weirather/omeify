@@ -3,10 +3,10 @@
 ## Opening a file
 
 Use the same access functions for vendor images, standard OME products and
-plain TIFFs. Calls accept a string or a path-like object. Automatic selection
-reads headers before constructing a reader. A concrete `input_type` bypasses
-this probe. Enter the returned image or dataset as a context manager. Regional
-pixel reads happen inside the context. Calling `describe_source` first is optional.
+plain TIFFs. Calls accept a string or a path-like object. Enter the returned
+image or dataset as a context manager. Format detection, image interpretation
+and any required image type checks use metadata. Pixels are read on demand.
+Calling `describe_source` first is optional.
 
 | Task | Public interface | Result |
 |---|---|---|
@@ -24,7 +24,7 @@ import omeify
 path = "slide.qptiff"
 source = omeify.describe_source(path)
 for item in source.images:
-    print(item.series, item.name, item.input_type, item.image_type)
+    print(item.series, item.name, item.input_format, item.image_type)
     print(item.axes, item.shape, item.dtype, item.channel_names)
     print(item.pixel_size, len(item.levels), item.z, item.t)
 
@@ -52,17 +52,21 @@ the images available for reading.
 ### Read a region
 
 ```python
+import omeify
+
+
 def rgb_patch(path, *, series=0, z=None, t=None):
-    with omeify.open_image(path, series=series, z=z, t=t) as image:
-        if image.image_type != "rgb":
-            raise ValueError("This operation requires RGB")
+    with omeify.open_image(
+        path, series=series, z=z, t=t, require_image_type="rgb"
+    ) as image:
         if image.pixel_size is None:
             raise ValueError("This operation requires calibrated pixels")
         return image.read_region(0, 128, 0, 256)
 ```
 
-Test application requirements against the opened data. Reader classes
-can represent more than one kind of image. Check dtype separately for models
+Require the property your application actually uses. A CZI file can expose
+an RGB scene or independent intensity channels. The function above rejects
+the latter before reading a patch. Check dtype separately for models
 that require uint8. For channel selection use `image.channel_names` and the
 existing `channels=` argument of `read_region`. Bounds are half-open, in
 `y0, y1, x0, x1` order at the chosen level. Cache counters are available
@@ -130,44 +134,65 @@ plain images read on demand. See [dataset navigation](z_t_support.md) and
 
 ### How Omeify resolves input
 
-The default `input_type="auto"` applies to the three entry points above and
-to `convert`, `crop`, `mutate`, `extract_rgb` and `probe_rgb`. Their CLI
-counterparts use `--type`. Operation-specific restrictions still apply.
-`omeify.INPUT_SELECTIONS` lists the general input choices for application
-menus. A conversion report records the concrete reader profile. A saved
-selection should keep the path, group if applicable, series, explicit Z/T
-indices and any interpretation options alongside that profile. Include all
-`backing_paths` in local file identity checks, especially for NDPIS.
+The three entry points above share their input options with `convert`,
+`crop`, `mutate`, `extract_rgb` and `probe_rgb`. Each operation still
+enforces its own supported formats and pixel requirements.
 
-* Header signatures identify CZI, Philips iSyntax and TIFF. Supported store roots use the
-  OME-Zarr reader. Only OME-Zarr supports remote input. The NDPIS parser
-  checks explicit membership. An individual NDPI remains a single source.
+| Option | CLI | Meaning |
+|---|---|---|
+| `input_format` | `--input-format` | Detect the format from metadata (default `auto`) or choose a specific reader family. |
+| `image_type` | `--image-type` | Request an explicit interpretation where supported, such as categorical labels for suitable integer OME-TIFF data. |
+| `require_image_type` | `--require-image-type` | Check the resulting input type against `rgb`, `multichannel` or `label`. A mismatch raises an error. |
+| `channel_name_field` | `--channel-name-field` | Choose how to name scalar channels in QPTIFF. |
+
+A requirement checks the source, including any supported explicit interpretation.
+It never selects another series, relabels an axis or converts channel data.
+For example, `extract_rgb` expects a `multichannel` input even though it
+produces RGB. Explicit `image_type` overrides apply to suitable OME-TIFF
+labels and supported [OME-Zarr interpretations](ome_zarr.md).
+Use `inspect --images` for logical image checks in the CLI.
+With no series specified, discovery checks every available image. Select
+`series=i` or `--series i` to check one image in a mixed file. Ordinary
+`inspect` describes the container even when no image can be opened.
+
+```bash
+omeify inspect slide.qptiff --images --series 0 --require-image-type rgb
+omeify convert panel.qptiff --require-image-type multichannel \
+  --channel-name-field biomarker -o panel.ome.tif
+```
+
+Read `image.input_format` and `dataset.input_format` for the resolved
+source format and `image_type` for the pixel interpretation. An array
+without a file format has `input_format=None`. Use `omeify.INPUT_SELECTIONS`
+for application menus. To record a reproducible selection, keep the format,
+path, group if applicable, series, explicit Z/T indices and any interpretation
+or naming options. Include all `backing_paths` in local file identity checks,
+especially for NDPIS.
+
+* Header signatures identify CZI, Philips iSyntax and TIFF. Supported store
+  roots use the OME-Zarr reader. Only OME-Zarr supports remote input. The
+  NDPIS parser checks explicit membership. An individual NDPI remains a
+  single source.
 * TIFF tags and recognized descriptions identify OME-TIFF and vendor
-  profiles. Conflicting signatures require an explicit choice. Reader
+  formats. Conflicting signatures require an explicit choice. Reader
   validation errors propagate without retrying a less specific reader.
-* `input_type="qptiff"` requires QPI metadata and resolves the selected
-  series. A validated RGB page uses `qptiff_he`. Separate MINISBLACK
-  pages use `qptiff_mif` with Name fields. A direct Biomarker field on
-  any channel selects `qptiff_fusion` and its Biomarker, Name, generated
-  name precedence. Pin `qptiff_mif` to prefer Name throughout or
-  `qptiff_fusion` with `channel_name_field` for a specific naming policy.
-  These are decoder policies. The profile establishes neither stain nor
-  scanner model.
+* `qptiff` uses QPI metadata and the selected series' page layout. A
+  validated RGB page represents one logical color channel. Separate
+  MINISBLACK pages represent scalar channels. Automatic naming prefers a
+  direct Biomarker field, then Name, then a generated channel label.
+  `name` and `biomarker` require that field on each channel. Neither the
+  pixel layout nor the naming policy establishes a stain or scanner model.
 * `tiff` handles plain TIFF and BigTIFF. Anonymous top-level pages are
   separate images in IFD order, including when they have identical sizes.
   Linked reduced SubIFDs are checked as pyramid candidates. Supported
   explicit CYX metadata groups scalar pages. Interleaved color requires
   validated RGB tags or a supported color decoder. Scalar pages must be
   MINISBLACK. Unsupported orientation, alpha, planar RGB, ambiguous
-  dimensions and plain Z/T stacks are rejected. Use the existing
-  `tiff_rgb` profile to require exactly one uint8 RGB page without SubIFDs.
-* Preserve the distinction between an interpretation and a requirement.
-  `image_type="label"` explicitly interprets suitable OME-TIFF integers as
-  categories. OME-Zarr also supports its documented interpretation overrides.
-  A three-channel assay does not become an RGB image automatically. Use
-  `extract_rgb` to reconstruct RGB from deliberately selected scalar channels.
-  Unknown XY calibration remains unknown during reads. Supply `pixel_size=`
-  to convert an uncalibrated image.
+  dimensions and plain Z/T stacks are rejected.
+* Three intensity channels remain three independent channels. Use
+  `extract_rgb` to reconstruct RGB from deliberately selected scalar
+  channels. Unknown XY calibration remains unknown during reads. Supply
+  `pixel_size=` to convert an uncalibrated image.
 
 ## Image and dataset sources
 
@@ -183,13 +208,9 @@ not import Mocktome or contain simulator-specific dispatch.
 The established 2D Image API remains the smaller, more thoroughly regression-
 tested interface for ordinary image work. ImageDataset adds Z/T without growing
 that 2D contract. `convert` preserves the entire selected series when Z/T remain
-unselected; `mutate` explicitly changes numeric values. Their existing numeric
-policies are unchanged. The [0.21 report cleanup](reports.md)
-changes serialized report fields and CLI presentation, not this image model. The CLI requires
-`--output` / `-o` for the destination of `convert` and `mutate`; their Python
-call signatures are unchanged. There are no deprecated forwarding APIs. File opening
-now validates the complete advertised level description; inconsistent metadata
-can fail earlier than a later regional read in the former reader implementation.
+unselected; `mutate` explicitly changes numeric values. See [report contracts](reports.md) for the
+serialized fields and the [migration table](../README.md#migrating-to-031)
+for changes to format and image selection.
 
 ## Z/T source sessions (0.23)
 
@@ -211,7 +232,7 @@ bounded block reads, optional prefetch and explicit `write_dataset()` output.
 This adds no multidimensional `Image.asarray()` behavior or mutable Z/T cursor.
 
 The [CZI guide](czi.md) describes scene selection, regional mosaic assembly,
-calibration, and source-format limits for the core `czi` input profile.
+calibration, and source-format limits for the `czi` input format.
 
 ## OME-Zarr and coordinates (0.22)
 
@@ -295,7 +316,7 @@ with open_image("multiplex.ome.tif", cache_bytes=1024 * 1024**2) as image:
     patch = image.read_region(0, 256, 0, 256)
     print(image.cache_info())
 
-with open_dataset("stack.zarr", input_type="ome_zarr", cache_bytes=256 * 1024**2) as dataset:
+with open_dataset("stack.zarr", input_format="ome_zarr", cache_bytes=256 * 1024**2) as dataset:
     print(dataset.cache_info())
 ```
 
@@ -711,7 +732,7 @@ the native-only fallback or Bio-Formats recovery, without emitting the ordinary
 reader warning or hiding the rejected levels. Rebuild an output explicitly from native pixels with `convert`:
 
 ```bash
-omeify convert input.ome.tif --type ome_tiff --compression Deflate -o rebuilt.ome.tif
+omeify convert input.ome.tif --input-format ome_tiff --compression Deflate -o rebuilt.ome.tif
 ```
 
 Conversion constructs a fresh pyramid through the existing writer. Deflate avoids

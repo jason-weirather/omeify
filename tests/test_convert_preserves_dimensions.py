@@ -110,16 +110,19 @@ def test_zarr_stack_schema_distinguishes_unknown_z_time_units():
 def test_convert_defaults_to_entire_selected_ome_tiff_stack(tmp_path, dest_fmt):
     source, values = make_source_tiff(tmp_path)
     dest = tmp_path / ("converted.ome.tif" if dest_fmt == "ome_tiff" else "converted.zarr")
-    report = convert(source, dest, input_type="ome_tiff", output_format=dest_fmt,
+    report = convert(source, dest, input_format="ome_tiff", output_format=dest_fmt,
                      compression="Deflate" if dest_fmt == "ome_tiff" else "ZSTD",
                      tile_size=16, pyramid_levels=0, overwrite=False)
     validate_report(report, "dataset_operation_report.schema.json")
+    assert report["schema"] == "omeify.dataset_operation/2"
+    assert report["input"]["input_format"] == "ome_tiff"
+    assert report["input"]["image_type"] == "multichannel"
     assert report["input"]["z_range"] == [0, 4]
     assert report["input"]["t_range"] == [0, 3]
     assert report["writer_report"]["image"]["z_spacing_um"] == 2.5
     assert report["input"]["z_spacing_policy"] == "source"
     assert report["writer_report"]["image"]["time_increment_s"] == 7.
-    with open_dataset(dest, input_type=dest_fmt) as dataset:
+    with open_dataset(dest, input_format=dest_fmt) as dataset:
         assert dataset.axes == "TCZYX"
         assert dataset.axis_info("Z").size == 4
         assert dataset.axis_info("T").size == 3
@@ -147,10 +150,10 @@ def test_convert_defaults_to_entire_selected_ome_tiff_stack(tmp_path, dest_fmt):
 def test_convert_partial_selection_preserves_unselected_axis(tmp_path, axis, selection, expected):
     source, values = make_source_tiff(tmp_path, axes="TZYX")
     dest = tmp_path / "selected.ome.tif"
-    report = convert(source, dest, input_type="ome_tiff", compression="Deflate",
+    report = convert(source, dest, input_format="ome_tiff", compression="Deflate",
                      tile_size=16, pyramid_levels=0, overwrite=False, **selection)
     validate_report(report, "dataset_operation_report.schema.json")
-    with open_dataset(dest, input_type="ome_tiff") as ds:
+    with open_dataset(dest, input_format="ome_tiff") as ds:
         assert (ds.axis_info("T").size, len(ds.channel_names), ds.axis_info("Z").size) == expected
         for t in range(expected[0]):
             for z in range(expected[2]):
@@ -165,11 +168,11 @@ def test_convert_partial_selection_preserves_unselected_axis(tmp_path, axis, sel
 def test_convert_two_selected_indices_uses_2d_report(tmp_path):
     source, values = make_source_tiff(tmp_path, axes="TZYX")
     dest = tmp_path / "single.ome.tif"
-    report = convert(source, dest, input_type="ome_tiff", z=1, t=2,
+    report = convert(source, dest, input_format="ome_tiff", z=1, t=2,
                      compression="Deflate", tile_size=16, pyramid_levels=0)
     validate_report(report, "conversion_report.schema.json")
-    assert report["schema"] == "omeify.convert/2"
-    with open_dataset(dest, input_type="ome_tiff") as ds:
+    assert report["schema"] == "omeify.convert/3"
+    with open_dataset(dest, input_format="ome_tiff") as ds:
         assert ds.axis_info("T").size == ds.axis_info("Z").size == 1
         with ds.plane() as image:
             result = image.asarray()
@@ -183,7 +186,7 @@ def test_convert_ordinary_2d_retains_report_and_samples(tmp_path):
     tifffile.imwrite(source, values, ome=True, metadata={
         "axes": "YX", "PhysicalSizeX": .5, "PhysicalSizeY": .6})
     dest = tmp_path / "2d-out.ome.tif"
-    report = convert(source, dest, input_type="ome_tiff", compression="Deflate",
+    report = convert(source, dest, input_format="ome_tiff", compression="Deflate",
                      tile_size=16, pyramid_levels=0)
     validate_report(report, "conversion_report.schema.json")
     with tifffile.TiffFile(dest) as tiff:
@@ -195,7 +198,7 @@ def test_ordinal_declared_conversion_without_z_or_time_measurements_never_fabric
     source, values = make_source_tiff(tmp_path, axes="TZYX", physical_z=False,
                                       physical_t=False)
     dest = tmp_path / ("unknown.ome.tif" if dest_fmt == "ome_tiff" else "unknown.zarr")
-    report = convert(source, dest, input_type="ome_tiff", output_format=dest_fmt,
+    report = convert(source, dest, input_format="ome_tiff", output_format=dest_fmt,
                      z_spacing_ordinal=True,
                      compression="Deflate" if dest_fmt == "ome_tiff" else "ZSTD",
                      tile_size=16, pyramid_levels=0)
@@ -203,7 +206,7 @@ def test_ordinal_declared_conversion_without_z_or_time_measurements_never_fabric
     assert report["input"]["z_spacing_policy"] == "ordinal"
     assert report["writer_report"]["image"]["z_spacing_um"] is None
     assert report["writer_report"]["image"]["time_increment_s"] is None
-    with open_dataset(dest, input_type=dest_fmt) as ds:
+    with open_dataset(dest, input_format=dest_fmt) as ds:
         assert ds.axis_info("Z").unit is None
         assert ds.axis_info("T").unit is None
         with ds.plane(z=3, t=2) as image:
@@ -229,10 +232,10 @@ def test_convert_from_ome_zarr_preserves_every_plane_by_default(tmp_path):
     ) as ds:
         OMEZarrWriter(source, tile_size=16, pyramid_levels=0).write_dataset(ds)
     dest = tmp_path / "to-tiff.ome.tif"
-    report = convert(source, dest, input_type="ome_zarr", compression="Deflate",
+    report = convert(source, dest, input_format="ome_zarr", compression="Deflate",
                      tile_size=16, pyramid_levels=0)
     validate_report(report, "dataset_operation_report.schema.json")
-    with open_dataset(dest, input_type="ome_tiff") as ds:
+    with open_dataset(dest, input_format="ome_tiff") as ds:
         assert ds.axis_info("T").size == values.shape[0]
         assert ds.axis_info("Z").size == values.shape[1]
         for t in range(2):
@@ -246,11 +249,11 @@ def test_convert_from_ome_zarr_preserves_every_plane_by_default(tmp_path):
 def test_convert_preserves_delta_t_without_acquisition_metadata_passthrough(tmp_path):
     source, values = make_source_tiff(tmp_path, axes="TZYX", acquisition_plane=True)
     dest = tmp_path / "curated.ome.tif"
-    report = convert(source, dest, input_type="ome_tiff", compression="Deflate",
+    report = convert(source, dest, input_format="ome_tiff", compression="Deflate",
                      tile_size=16, pyramid_levels=0)
     validate_report(report, "dataset_operation_report.schema.json")
     assert dest.is_file()
-    with open_dataset(dest, input_type="ome_tiff") as ds:
+    with open_dataset(dest, input_format="ome_tiff") as ds:
         assert plane_delta_t(ds) == tuple(
             (t, 0, z, float(t * 4 + z)) for t in range(3) for z in range(4)
         )
@@ -264,7 +267,7 @@ def test_convert_preserves_delta_t_without_acquisition_metadata_passthrough(tmp_
 
     # Explicit one-plane export retains the established 2D report contract.
     selected = tmp_path / "selected.ome.tif"
-    report = convert(source, selected, input_type="ome_tiff", z=1, t=1,
+    report = convert(source, selected, input_format="ome_tiff", z=1, t=1,
                      compression="Deflate", tile_size=16, pyramid_levels=0)
     validate_report(report, "conversion_report.schema.json")
 
@@ -276,14 +279,14 @@ def test_mutate_requires_numerical_intent_and_preserves_whole_zt_scope(tmp_path)
                      metadata={"axes": "TZYX", "PhysicalSizeX": .5,
                                "PhysicalSizeY": .6, "PhysicalSizeZ": 2.5})
     dest = tmp_path / "mutated.ome.tif"
-    report = mutate(float_source, dest, input_type="ome_tiff",
+    report = mutate(float_source, dest, input_format="ome_tiff",
                     float32_mantissa_bits=10, compression="Deflate",
                     tile_size=16, pyramid_levels=0)
     validate_report(report, "dataset_operation_report.schema.json")
     assert report["operation"] == "mutate"
     assert report["input"]["z_range"] == [0, 4]
     assert report["input"]["t_range"] == [0, 3]
-    with open_dataset(dest, input_type="ome_tiff") as ds:
+    with open_dataset(dest, input_format="ome_tiff") as ds:
         assert ds.axis_info("Z").size == 4 and ds.axis_info("T").size == 3
 
 
@@ -306,7 +309,7 @@ def test_dispatch_borrows_one_dataset_session_without_plane_guessing(
 
     monkeypatch.setattr("omeify.dataset_workflow.process_dataset", writer_stub)
     operation_fn = convert if operation == "convert" else mutate
-    options = {"input_type": "ome_tiff", **selection}
+    options = {"input_format": "ome_tiff", **selection}
     if operation == "mutate":
         options["float32_mantissa_bits"] = 10
     output = operation_fn(source, tmp_path / "out.ome.tif", **options)
@@ -318,12 +321,12 @@ def test_cli_convert_defaults_to_full_tz_without_a_scope_flag(tmp_path):
     source, values = make_source_tiff(tmp_path, axes="TZYX")
     dest = tmp_path / "cli.ome.tif"
     result = CliRunner().invoke(main, [
-        "convert", str(source), "--type", "ome_tiff", "-o", str(dest),
+        "convert", str(source), "--input-format", "ome_tiff", "-o", str(dest),
         "--compression", "Deflate", "--tile-size", "16", "--pyramid-levels", "0",
         "--no-overwrite",
     ])
     assert result.exit_code == 0, result.output
-    with open_dataset(dest, input_type="ome_tiff") as ds:
+    with open_dataset(dest, input_format="ome_tiff") as ds:
         assert (ds.axis_info("T").size, ds.axis_info("Z").size) == (3, 4)
         with ds.plane(z=3, t=2) as image:
             got = image.asarray()
@@ -341,7 +344,7 @@ def test_full_stack_conversion_does_not_copy_unrelated_source_ome_image_name(tmp
     with tifffile.TiffFile(source) as tiff:
         assert marker in tiff.ome_metadata
     dest = tmp_path / "minimized.ome.tif"
-    convert(source, dest, input_type="ome_tiff", compression="Deflate",
+    convert(source, dest, input_format="ome_tiff", compression="Deflate",
             tile_size=16, pyramid_levels=0)
     with tifffile.TiffFile(dest) as tiff:
         assert marker not in tiff.ome_metadata

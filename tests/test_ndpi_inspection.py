@@ -56,7 +56,7 @@ def test_inspect_ndpi_series_and_explicit_set_without_pixels(tmp_path, detail, m
     assert "Channels (2): Blue, Green" in text
     assert "emission 519 nm, sample G" in text
     assert ("TIFF tags (" in text) == (detail == 3)
-    for flags in ([], ["--type", "ndpis"]):
+    for flags in ([], ["--input-format", "ndpis"]):
         result = CliRunner().invoke(main, [
             "inspect", str(path), *flags, "-d", str(detail), "--json",
         ])

@@ -2,8 +2,8 @@
 
 Omeify reads a local Philips iSyntax whole-slide image (WSI) through
 `open_image`, `open_dataset`, `convert` and `crop`. Automatic detection looks
-for the `DPUfsImport` XML header. Use `input_type="isyntax"` or
-`--type isyntax` to select the profile explicitly.
+for the `DPUfsImport` XML header. Use `input_format="isyntax"` or
+`--input-format isyntax` to select the format explicitly.
 
 The reader supports one three-component WSI as the first scanned image,
 with block or cluster indexing and compression method 16 or 19. Unsupported

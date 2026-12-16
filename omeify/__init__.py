@@ -30,7 +30,8 @@ from .io import (
 from .io.dataset import ImageDataset, PlaneSelection, open_dataset
 from .io.dataset_metadata import AxisInfo, DatasetLevel
 from .io.prefetch import PlaneRequest, PrefetchPolicy
-from .io.source_reader import INPUT_SELECTIONS, open_image
+from .io.formats import INPUT_SELECTIONS
+from .io.source_reader import open_image
 from .mutation import mutate
 from .ndpi_inspection import NdpisInspector
 from .rgb_extraction import extract_rgb, probe_rgb

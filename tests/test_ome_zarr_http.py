@@ -103,7 +103,7 @@ def test_cache_limit_eviction_and_clear(tmp_path,server):
 def test_remote_conversion_does_not_require_directory_listing(tmp_path,server):
     expected,_,_=fixture(tmp_path/"a",version="0.6")
     base,requests,_=server
-    report=convert(base+"/a",tmp_path/"b",input_type="ome_zarr",output_format="ome_zarr",tile_size=16)
+    report=convert(base+"/a",tmp_path/"b",input_format="ome_zarr",output_format="ome_zarr",tile_size=16)
     assert report["input_file"]["size_bytes"] is None
     assert not any(p.endswith("/") for p in requests),requests
     with OMEZarrReader(tmp_path/"b") as im:

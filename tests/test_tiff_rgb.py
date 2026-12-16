@@ -11,10 +11,9 @@ import pytest
 import tifffile
 from click.testing import CliRunner
 
-from omeify import PixelSize, convert
-from omeify.io import OMETiffReader, OMEZarrReader, TiffRGBReader
+from omeify import PixelSize, convert, open_image
 from omeify.cli import main
-from omeify.io.source_reader import source_reader
+from omeify.io import OMETiffReader, OMEZarrReader, TiffRGBReader
 from omeify.io.tiff import TiffPlaneReader
 from omeify.reports import validate_report
 
@@ -70,8 +69,8 @@ def _xml_pixels(tiff: tifffile.TiffFile):
 def test_standard_tiff_units_and_anisotropic_pixels(tmp_path, bigtiff, unit, resolution, expected):
     source = tmp_path / "ordinary.data"  # Reader choice is explicit, not extension based.
     data = _write_rgb(source, bigtiff=bigtiff, resolutionunit=unit, resolution=resolution)
-    with source_reader(source, input_type="tiff_rgb") as image:
-        assert isinstance(image, TiffRGBReader)
+    with open_image(source, input_format="tiff", require_image_type="rgb") as image:
+        assert image.input_format == "tiff"
         assert image.axes == "YXS" and image.shape == data.shape
         assert image.image_type == "rgb" and image.channel_count == 1
         assert image.sample_count == 3 and image.channel_names == ("RGB",)
@@ -99,7 +98,7 @@ def test_jpeg_bigtiff_uses_tags_not_description_and_keeps_regional_decoding(tmp_
         return decode_segment(plane, *args, **kwargs)
 
     monkeypatch.setattr(TiffPlaneReader, "_decode_segment", track_segment)
-    with TiffRGBReader(source) as image:
+    with open_image(source, require_image_type="rgb") as image:
         assert not decoded, "Opening and describing the image must not decode pixels"
         assert image.pixel_size == PixelSize(0.178362, 0.178362, "µm")
         patch = image.read_region(10, 20, 40, 50)
@@ -111,7 +110,7 @@ def test_jpeg_bigtiff_uses_tags_not_description_and_keeps_regional_decoding(tmp_
     assert source.read_bytes() == original_file
 
     target = tmp_path / "normalized.ome.tiff"
-    report = convert(source, target, input_type="tiff_rgb", compression="Deflate",
+    report = convert(source, target, require_image_type="rgb", compression="Deflate",
                      tile_size=32, pyramid_levels=1, max_workers=1)
     validate_report(report, "conversion_report.schema.json")
     assert report["input_file"]["pixel_size"] == [0.178362, 0.178362, "µm"]
@@ -159,7 +158,7 @@ def test_cli_calibration_selection_and_rgb_output_defaults(tmp_path, overridden)
         "input.tif", "output.ome.tif", "conversion.json",
     ))
     _write_rgb(source, resolution=(_VENDOR_RESOLUTION, _VENDOR_RESOLUTION))
-    args = ["convert", str(source), "--type", "tiff_rgb", "-o", str(target),
+    args = ["convert", str(source), "--require-image-type", "rgb", "-o", str(target),
             "--output-json", str(report_path), "--no-overwrite"]
     expected = PixelSize(0.178362, 0.178362, "µm")
     if overridden:
@@ -170,7 +169,7 @@ def test_cli_calibration_selection_and_rgb_output_defaults(tmp_path, overridden)
     assert result.exit_code == 0, result.output
     report = json.loads(report_path.read_text())
     validate_report(report, "conversion_report.schema.json")
-    assert report["options"]["input_type"] == "tiff_rgb"
+    assert report["options"]["input_format"] == "tiff"
     assert report["image"]["pixel_size"] == list(expected.to_tuple())
     assert report["input_file"]["calibration"] == {
         "source": "explicit_override" if overridden else "tiff_resolution",
@@ -219,14 +218,14 @@ def test_unusable_tiff_calibration_requires_an_override(tmp_path, problem):
                 tiff.pages[0].tags["XResolution"].overwrite(value)
             else:
                 tiff.pages[0].tags["ResolutionUnit"].overwrite(1 if problem == "unitless" else 99)
-    with TiffRGBReader(source) as image:
+    with open_image(source) as image:
         assert image.pixel_size is None
     target = tmp_path / "existing.ome.tif"
     target.write_bytes(b"KEEP EXISTING OUTPUT")
     with pytest.raises(ValueError, match="pixel size|calibration"):
-        convert(source, target, input_type="tiff_rgb")
+        convert(source, target, input_format="tiff")
     assert target.read_bytes() == b"KEEP EXISTING OUTPUT"
-    report = convert(source, target, input_type="tiff_rgb", pixel_size=PixelSize(0.5, 0.7, "µm"),
+    report = convert(source, target, input_format="tiff", pixel_size=PixelSize(0.5, 0.7, "µm"),
                      compression="Deflate", tile_size=32, pyramid_levels=0, max_workers=1)
     assert report["input_file"]["pixel_size"] is None
     calibration = report["input_file"]["calibration"]
@@ -244,7 +243,7 @@ def test_unusable_tiff_calibration_requires_an_override(tmp_path, problem):
 def test_cli_requires_both_override_axes(tmp_path, flag):
     source, target = tmp_path / "source.tif", tmp_path / "output.ome.tif"
     _write_rgb(source)
-    result = CliRunner().invoke(main, ["convert", str(source), "--type", "tiff_rgb",
+    result = CliRunner().invoke(main, ["convert", str(source), "--input-format", "tiff",
                                        "-o", str(target), flag, "0.5"])
     assert result.exit_code != 0 and "must be supplied together" in result.output
     assert not target.exists()
@@ -253,7 +252,7 @@ def test_cli_requires_both_override_axes(tmp_path, flag):
 @pytest.mark.parametrize("layout", [
     "scalar", "rgba", "uint16", "planar", "orientation", "ycbcr", "multiple",
 ])
-def test_unsupported_pixel_layouts_fail_before_publication(tmp_path, layout):
+def test_rgb_requirements_and_strict_reader_layouts(tmp_path, layout):
     source, target = tmp_path / "source.tif", tmp_path / "output.ome.tif"
     data = _pixels()
     if layout == "scalar":
@@ -274,28 +273,36 @@ def test_unsupported_pixel_layouts_fail_before_publication(tmp_path, layout):
         _write_rgb(source)
         with tifffile.TiffWriter(source, append=True) as writer:
             writer.write(data, photometric="rgb", metadata=None)
+    with pytest.raises((ValueError, TypeError)), TiffRGBReader(source):
+        pass
+    if layout == "multiple":
+        # Independent pages are valid TIFF images under the general format.
+        with open_image(source, series=1, require_image_type="rgb") as image:
+            np.testing.assert_array_equal(image.asarray(), data)
+        return
     target.write_bytes(b"KEEP")
-    with pytest.raises((ValueError, TypeError)):
-        convert(source, target, input_type="tiff_rgb", pixel_size=PixelSize(1, 1, "µm"))
+    with pytest.raises((ValueError, TypeError), match="Plain TIFF|RGB|multichannel"):
+        convert(source, target, input_format="tiff", require_image_type="rgb",
+                pixel_size=PixelSize(1, 1, "µm"))
     assert target.read_bytes() == b"KEEP"
 
 
 def test_generic_rgb_can_use_shared_zarr_output(tmp_path):
     source, target = tmp_path / "source.tif", tmp_path / "output.ome.zarr"
     data = _write_rgb(source)
-    report = convert(source, target, input_type="tiff_rgb", output_format="ome_zarr",
+    report = convert(source, target, input_format="tiff", output_format="ome_zarr",
                      pixel_size=PixelSize(500, 700, "nm"), tile_size=32, pyramid_levels=1)
     validate_report(report, "conversion_report.schema.json")
-    assert report["options"]["input_type"] == "tiff_rgb"
+    assert report["options"]["input_format"] == "tiff"
     with OMEZarrReader(target) as image:
         assert image.pixel_size == PixelSize(0.5, 0.7, "µm")
         np.testing.assert_array_equal(image.asarray(), data)
 
 
-def test_stripped_rgb_uses_the_same_explicit_profile(tmp_path):
+def test_stripped_rgb_uses_the_same_explicit_format(tmp_path):
     source = tmp_path / "stripped.tif"
     data = _write_rgb(source, bigtiff=False, tile=None, rowsperstrip=8)
-    with TiffRGBReader(source) as image:
+    with open_image(source, input_format="tiff") as image:
         np.testing.assert_array_equal(image.read_region(6, 12, 5, 19), data[6:12, 5:19])
         assert image.pixel_size == PixelSize(0.5, 0.4, "µm")
 
@@ -305,19 +312,36 @@ def test_tiff_rgb_requires_series_zero(tmp_path):
     _write_rgb(source)
     with (
         pytest.raises((IndexError, ValueError), match="series|Series"),
-        source_reader(source, input_type="tiff_rgb", series=1),
+        TiffRGBReader(source, series=1),
     ):
         pass
 
 
-def test_tiff_rgb_does_not_guess_subifd_image_semantics(tmp_path):
-    source, target = tmp_path / "subimages.tif", tmp_path / "output.ome.tif"
+def test_tiff_supports_linked_rgb_pyramid_while_strict_reader_rejects(tmp_path):
+    source = tmp_path / "subimages.tif"
     data = _pixels()
     with tifffile.TiffWriter(source, bigtiff=True) as writer:
         writer.write(data, photometric="rgb", tile=(32, 32), metadata=None,
                      resolution=(20000, 25000), resolutionunit="CENTIMETER", subifds=1)
         writer.write(data[::2, ::2], photometric="rgb", tile=(32, 32), metadata=None,
                      subfiletype=1)
-    with pytest.raises(ValueError, match="SubIFD|subifd|single|pyramid"):
-        convert(source, target, input_type="tiff_rgb")
-    assert not target.exists()
+    with pytest.raises(ValueError, match="SubIFD"), TiffRGBReader(source):
+        pass
+    with open_image(source, input_format="tiff", require_image_type="rgb") as image:
+        assert len(image.levels) == 2
+        np.testing.assert_array_equal(image.asarray(level=1), data[::2, ::2])
+
+
+def test_tiff_calibration_reports_the_first_usable_channel_tags(tmp_path):
+    source = tmp_path / "channels.tif"
+    data = np.arange(3 * 12 * 17, dtype="uint16").reshape(3, 12, 17)
+    tifffile.imwrite(source, data, photometric="minisblack", metadata={"axes": "CYX"},
+                     resolution=(20000, 25000), resolutionunit="CENTIMETER")
+    with tifffile.TiffFile(source, mode="r+") as tiff:
+        tiff.pages[0].tags["ResolutionUnit"].overwrite(1)
+    report = convert(source, tmp_path / "channels.ome.tif", require_image_type="multichannel",
+                     tile_size=32, pyramid_levels=0)
+    assert report["input_file"]["calibration"]["tiff_resolution"] == {
+        "XResolution": [20000, 1], "YResolution": [25000, 1], "ResolutionUnit": 3,
+    }
+    assert report["input_file"]["pixel_size"] == [0.5, 0.4, "µm"]

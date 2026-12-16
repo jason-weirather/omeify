@@ -7,6 +7,8 @@
   "required": [
     "schema",
     "input_path",
+    "input_format",
+    "image_type",
     "source_series",
     "output_path",
     "shatter",
@@ -21,7 +23,13 @@
   ],
   "properties": {
     "schema": {
-      "const": "omeify.crop/6"
+      "const": "omeify.crop/7"
+    },
+    "input_format": {
+      "$ref": "report_common.schema.json#/$defs/input_format"
+    },
+    "image_type": {
+      "$ref": "report_common.schema.json#/$defs/image_type"
     },
     "input_path": {
       "type": "string",

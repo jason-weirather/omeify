@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 from copy import deepcopy
 from importlib.resources import files
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -12,12 +11,22 @@ import tifffile
 from jsonschema import Draft202012Validator
 
 from omeify import (
-    LabelImage, MultichannelImage, OMEImageSeries, OMEMultiSeriesWriter, OMETiffWriter, PixelSize,
-    RGBImage, TiffInspector, convert, crop, mutate,
+    LabelImage,
+    MultichannelImage,
+    OMEImageSeries,
+    OMEMultiSeriesWriter,
+    OMETiffWriter,
+    PixelSize,
+    RGBImage,
+    TiffInspector,
+    _version,
+    convert,
+    crop,
+    describe_source,
+    mutate,
 )
 from omeify.io import OMETiffReader
-from omeify import _version
-from omeify.io.source_reader import INPUT_TYPES
+from omeify.io.formats import INPUT_FORMATS, MUTATION_INPUT_FORMATS, PLANAR_INPUT_FORMATS
 from omeify.regions import rectangle_feature
 from omeify.reports import _registry, complete_report, load_schema, validate_report
 from omeify.utils.ome_schema_validator import OMESchemaValidator
@@ -47,25 +56,38 @@ def test_all_packaged_schemas_and_references_resolve_locally(name):
             assert isinstance(resolver.lookup(node["$ref"]).contents, (dict, bool))
 
 
-def test_conversion_report_input_types_track_supported_source_profiles():
-    """Keep both output backends in sync when adding a vendor reader.
+@pytest.mark.parametrize(("name", "pointer", "allowed"), [
+    ("report_common", "$defs/conversion_options/properties", INPUT_FORMATS),
+    ("report_common", "$defs/zarr_conversion_options/properties", INPUT_FORMATS),
+    ("report_common", "$defs/mutation_options/properties", MUTATION_INPUT_FORMATS),
+    ("report_common", "$defs/zarr_mutation_options/properties", MUTATION_INPUT_FORMATS),
+    ("source_description", "$defs/image/properties", INPUT_FORMATS),
+    ("crop_report", "properties", INPUT_FORMATS),
+    ("rgb_extraction_report", "properties", PLANAR_INPUT_FORMATS),
+    ("dataset_operation_report", "properties/input/properties", ("ome_tiff", "ome_zarr", "czi")),
+])
+def test_report_input_formats_track_resolved_readers(name, pointer, allowed):
+    """Catch unsupported families before report validation can fail after writing."""
+    schema = load_schema(f"{name}.schema.json")
+    validator = Draft202012Validator(
+        {"$ref": f"{schema['$id']}#/{pointer}/input_format"}, registry=_registry(),
+    )
+    candidates = set(INPUT_FORMATS) | {"auto", "rgb", "unsupported"}
+    assert {v for v in candidates if validator.is_valid(v)} == set(allowed)
 
-    A forgotten enum entry otherwise fails only after a successful image write,
-    when convert() validates its completed operation report.
-    """
+
+def test_format_vocabulary_is_complete_and_unique():
     common = load_schema("report_common.schema.json")["$defs"]
-    for options in ("conversion_options", "zarr_conversion_options"):
-        allowed = common[options]["properties"]["input_type"]["enum"]
-        assert len(allowed) == len(set(allowed))
-        assert set(allowed) == set(INPUT_TYPES)
+    formats = common["input_format"]["enum"]
+    assert len(formats) == len(set(formats)) and set(formats) == set(INPUT_FORMATS)
 
 
-def test_scn_he_options_validate_in_both_conversion_report_variants():
+def test_scn_options_validate_in_both_conversion_report_variants():
     """Regression for SCN output installed before conversion-report validation."""
     schema = load_schema("conversion_report.schema.json")["properties"]["options"]
     validator = Draft202012Validator(schema, registry=_registry())
     shared = {
-        "metadata_minimization": True, "input_type": "scn_he", "series": 1,
+        "metadata_minimization": True, "input_format": "scn", "series": 1,
         "rename_channels": {}, "rename_channels_by": None,
         "channel_name_field": None, "pixel_size_override": None,
         "float32_mantissa_bits": None, "max_workers": 1,
@@ -82,10 +104,31 @@ def test_scn_he_options_validate_in_both_conversion_report_variants():
     validator.validate(zarr)
 
 
+def test_discovery_and_conversion_distinguish_interpretation_from_requirement(tmp_path):
+    source = tmp_path / "mask.ome.tif"
+    values = np.arange(256, dtype=np.uint16).reshape(16, 16)
+    tifffile.imwrite(source, values, ome=True, photometric="minisblack", metadata={
+        "axes": "YX", "PhysicalSizeX": .5, "PhysicalSizeY": .7,
+        "PhysicalSizeXUnit": "µm", "PhysicalSizeYUnit": "µm",
+    })
+    for override, required in ((None, "multichannel"), ("label", "label")):
+        query = {"image_type": override, "require_image_type": required}
+        discovery = describe_source(source, **query).to_dict()
+        assert discovery["schema"] == "omeify.source/2"
+        entry, = discovery["images"]
+        destination = tmp_path / f"{required}.ome.tif"
+        report = convert(source, destination, **query, pyramid_levels=0, downsample="nearest")
+        assert report["options"]["input_format"] == entry["input_format"] == "ome_tiff"
+        assert report["input_file"]["image_type"] == entry["image_type"] == required
+        assert report["options"].get("image_type_override") == override
+        np.testing.assert_array_equal(tifffile.imread(destination), values)
+
+
 def test_schema_edits_do_not_change_cached_authority():
     schema = load_schema("write_report.schema.json")
     schema["properties"]["schema"]["const"] = "not-the-current-contract"
-    assert load_schema("write_report.schema.json")["properties"]["schema"]["const"] == "omeify.write/1"
+    fresh = load_schema("write_report.schema.json")
+    assert fresh["properties"]["schema"]["const"] == "omeify.write/1"
 
 
 @pytest.fixture
@@ -175,7 +218,8 @@ def real_stack():
 def test_real_single_and_multi_writer_reports_and_full_small_rasters(tmp_path, real_stack,
                                                                     kind, compression):
     shape = (2, 33, 49) if kind == "multichannel" else (33, 49, 3) if kind == "rgb" else (33, 49)
-    values = np.arange(np.prod(shape)).reshape(shape).astype(np.uint8 if kind == "rgb" else np.uint16)
+    dtype = np.uint8 if kind == "rgb" else np.uint16
+    values = np.arange(np.prod(shape)).reshape(shape).astype(dtype)
     factory = {"multichannel": MultichannelImage, "rgb": RGBImage, "label": LabelImage}[kind]
     kwargs = {"axes": "CYX"} if kind == "multichannel" else {}
     with factory.from_array(values, pixel_size=SIZE, **kwargs) as image:
@@ -204,17 +248,18 @@ def test_real_workflow_reports_and_pixels(tmp_path, real_stack, operation):
     })
     settings = {"tile_size": 16, "pyramid_levels": 1, "compression": "Deflate"}
     if operation == "convert":
-        report = convert(source, output, input_type="ome_tiff", **settings)
+        report = convert(source, output, input_format="ome_tiff", **settings)
         schema = "conversion_report.schema.json"
         np.testing.assert_array_equal(tifffile.imread(output), values)
     elif operation in {"integer", "precision"}:
         options = {"dtype": "uint16", "range_mode": "preserve"} if operation == "integer" else {
             "float32_mantissa_bits": 11,
         }
-        report = mutate(source, output, input_type="ome_tiff", **settings, **options)
+        report = mutate(source, output, input_format="ome_tiff", **settings, **options)
         schema = "mutation_report.schema.json"
         if operation == "integer":
-            np.testing.assert_array_equal(tifffile.imread(output), np.rint(values).astype(np.uint16))
+            expected = np.rint(values).astype(np.uint16)
+            np.testing.assert_array_equal(tifffile.imread(output), expected)
         else:
             # All these quarter-integers are exactly representable with 11 stored fraction bits.
             np.testing.assert_array_equal(tifffile.imread(output), values)
@@ -224,14 +269,26 @@ def test_real_workflow_reports_and_pixels(tmp_path, real_stack, operation):
             rectangle_feature([20, 5, 36, 21], name="second"),
         ]}, shatter="by_index" if operation == "shatter" else None, **settings)
         schema = "crop_report.schema.json"
-        assert report["schema"] == "omeify.crop/6"
+        assert report["schema"] == "omeify.crop/7"
         for product in report["outputs"]:
             for region in product["regions"]:
                 x0, y0, x1, y1 = region["bounds"]
                 with OMETiffReader(product["path"], series=region["output_series"]) as image:
                     np.testing.assert_array_equal(image.asarray(), values[y0:y1, x0:x1])
+    if operation in {"crop", "shatter"}:
+        assert report["input_format"] == "ome_tiff"
+        assert report["image_type"] == "multichannel"
+    else:
+        assert report["schema"] == ("omeify.convert/3" if operation == "convert"
+                                    else "omeify.mutate/3")
+        assert report["options"]["input_format"] == "ome_tiff"
+        assert report["input_file"]["image_type"] == "multichannel"
     validate_report(report, schema)
     json.dumps(report, allow_nan=False)
+    incomplete = deepcopy(report)
+    del incomplete.get("input_file", incomplete)["image_type"]
+    with pytest.raises(ValueError, match="required"):
+        validate_report(incomplete, schema)
     np.testing.assert_array_equal(tifffile.imread(source), values)
 
 

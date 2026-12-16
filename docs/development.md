@@ -1,6 +1,6 @@
 # Development and release checks
 
-Omeify 0.30 includes TIFF, CZI, iSyntax and Zarr in one **Python 3.12+**,
+Omeify 0.31 includes TIFF, CZI, iSyntax and Zarr in one **Python 3.12+**,
 **NumPy 2.1+** installation with HTTP(S) Zarr reads. A missing reader, codec, Zarr
 dependency, or OME XSD is a broken development installation, not a reason to skip its regression tests. These commands run
 locally and do not depend on GitHub Actions or another CI service.
@@ -189,7 +189,7 @@ POSIX shell example, after `python -m build`:
 CHECKOUT="$(pwd)"
 TEMP_ENV="$(mktemp -d)"
 python -m venv "$TEMP_ENV/venv"
-"$TEMP_ENV/venv/bin/python" -m pip install "$CHECKOUT/dist/omeify-0.30.0-py3-none-any.whl"
+"$TEMP_ENV/venv/bin/python" -m pip install "$CHECKOUT/dist/omeify-0.31.0-py3-none-any.whl"
 "$TEMP_ENV/venv/bin/python" -m pip check
 (cd "$TEMP_ENV" && "$TEMP_ENV/venv/bin/python" -I "$CHECKOUT/tests/installed_smoke.py")
 ```
@@ -220,9 +220,9 @@ These fixtures prove tested boundaries, not vendor-file certification, privacy
 classification, cloud deployment compatibility, or a whole-store audit.
 
 
-## PyPI publication checkpoint for 0.30.0
+## PyPI publication checkpoint for 0.31.0
 
-`pyproject.toml` specifies **omeify 0.30.0**. Complete the Python 3.12 and newer
+`pyproject.toml` specifies **omeify 0.31.0**. Complete the Python 3.12 and newer
 interoperability test lanes and the installed-wheel smoke check before release.
 Publishing is an explicit maintainer action requiring a configured PyPI account
 or trusted-publishing identity; the source checkout does not publish by itself.
@@ -230,13 +230,13 @@ or trusted-publishing identity; the source checkout does not publish by itself.
 ```bash
 python -m pip install 'build>=1.2' 'twine>=6'
 python -m build
-python -m twine check dist/omeify-0.30.0*
+python -m twine check dist/omeify-0.31.0*
 # Authenticate via trusted publishing or an approved PyPI token mechanism.
-python -m twine upload dist/omeify-0.30.0*
+python -m twine upload dist/omeify-0.31.0*
 python -m pip index versions omeify
 ```
 
-Check that `omeify-0.30.0-py3-none-any.whl` installs outside this checkout and
+Check that `omeify-0.31.0-py3-none-any.whl` installs outside this checkout and
 that `omeify version --json`, CZI and iSyntax reads/conversions, TIFF read/write and OME-Zarr
 HTTP/local read/write work from that installed distribution. Do not commit
 `.pypirc`, tokens, or AWS credentials. Native S3 uses the optional `omeify[s3]` extra, not an import side

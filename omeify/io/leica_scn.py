@@ -155,12 +155,12 @@ def build_leica_scn_he_series(
 ) -> tifffile.TiffPageSeries:
     """Construct a YXS pyramid only from this image's explicitly mapped IFDs."""
     if image.illumination != "brightfield":
-        raise ValueError("scn_he requires a brightfield Leica SCN image, not fluorescence/mIF")
+        raise ValueError("SCN input requires a brightfield image")
     dims = sorted(image.dimensions, key=lambda d: d.level)
     if [dim.level for dim in dims] != list(range(len(dims))):
-        raise ValueError("scn_he supports one RGB plane per contiguous pyramid level, from r=0")
+        raise ValueError("SCN input supports one RGB plane per contiguous pyramid level, from r=0")
     if any(dim.z != 0 or dim.channel != 0 for dim in dims):
-        raise ValueError("scn_he does not support SCN Z stacks or multiplex channels")
+        raise ValueError("SCN input does not support SCN Z stacks or multiplex channels")
     if (dims[0].height, dims[0].width) != (image.height, image.width):
         raise ValueError("Leica SCN level zero disagrees with <pixels> geometry")
     levels: list[tifffile.TiffPageSeries] = []

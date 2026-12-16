@@ -32,14 +32,14 @@ def test_missing_z_spacing_requires_explicit_intent_before_writing(tmp_path, ope
     f = convert if operation == "convert" else mutate
     opts = {"float32_mantissa_bits": 10} if operation == "mutate" else {}
     with pytest.raises(ValueError, match="--z-spacing-ordinal.*--z-spacing-size"):
-        f(src, target, input_type="ome_tiff", **opts)
+        f(src, target, input_format="ome_tiff", **opts)
     assert not target.exists()
 
 
 @pytest.mark.parametrize("operation", ("convert", "mutate"))
 def test_missing_z_spacing_cli_explains_both_ways_forward(tmp_path, operation):
     src, _ = source_tiff(tmp_path, dtype="float32" if operation == "mutate" else "uint16")
-    cmd = [operation, str(src), "--type", "ome_tiff", "-o", str(tmp_path / "out.tif")]
+    cmd = [operation, str(src), "--input-format", "ome_tiff", "-o", str(tmp_path / "out.tif")]
     if operation == "mutate":
         cmd += ["--float32-mantissa-bits", "10"]
     result = CliRunner().invoke(main, cmd)
@@ -80,19 +80,19 @@ def test_source_spacing_is_used_and_cannot_be_discarded_as_ordinal():
 
 def test_ordinal_requirement_only_applies_to_multi_z_output(tmp_path):
     src, _ = source_tiff(tmp_path, z_size=4)
-    with open_dataset(src, input_type="ome_tiff") as ds:
+    with open_dataset(src, input_format="ome_tiff") as ds:
         with ds.select(z=2) as selected:
             assert resolve_z_spacing(selected) == (None,"not_applicable")
             with pytest.raises(ValueError, match="multiple Z sections"):
                 resolve_z_spacing(selected, z_spacing_ordinal=True)
     # Selecting Z=2 leaves T=2 in this source: a valid T-only stack without Z calibration.
-    report = convert(src, tmp_path / "t-only.ome.tif", input_type="ome_tiff", z=2,
+    report = convert(src, tmp_path / "t-only.ome.tif", input_format="ome_tiff", z=2,
                      compression="Deflate", tile_size=16, pyramid_levels=0)
     assert report["input"]["z_spacing_policy"] == "not_applicable"
     # Two indices are the established 2D API path and never demand Z spacing.
-    selected = convert(src, tmp_path / "plane.ome.tif", input_type="ome_tiff", z=2, t=1,
+    selected = convert(src, tmp_path / "plane.ome.tif", input_format="ome_tiff", z=2, t=1,
                        compression="Deflate", tile_size=16, pyramid_levels=0)
-    assert selected["schema"] == "omeify.convert/2"
+    assert selected["schema"] == "omeify.convert/3"
 
 
 @pytest.mark.parametrize("format", ("ome_tiff", "ome_zarr"))
@@ -104,7 +104,7 @@ def test_ordinal_requirement_only_applies_to_multi_z_output(tmp_path):
 def test_real_converter_writes_explicit_interpretation(tmp_path,format,args,mode,expected):
     src, values = source_tiff(tmp_path)
     dest = tmp_path / ("out.tif" if format=="ome_tiff" else "out.zarr")
-    report=convert(src,dest,input_type="ome_tiff",output_format=format,
+    report=convert(src,dest,input_format="ome_tiff",output_format=format,
                    compression="Deflate" if format=="ome_tiff" else "ZSTD",
                    tile_size=16,pyramid_levels=0,**args)
     validate_report(report,"dataset_operation_report.schema.json")
@@ -117,7 +117,7 @@ def test_real_converter_writes_explicit_interpretation(tmp_path,format,args,mode
     else:
         assert report["input"]["z_spacing_override"] is None
     assert report["writer_report"]["image"]["z_spacing_um"] == expected
-    with open_dataset(dest,input_type=format) as ds:
+    with open_dataset(dest,input_format=format) as ds:
         zinfo=ds.axis_info("Z")
         if expected is None:
             assert zinfo.unit is None  # No claim of physical Z calibration.
@@ -148,11 +148,11 @@ def test_real_mutation_ordinal_and_override(tmp_path):
     for params, expected in (({"z_spacing_ordinal":True},None),
                              ({"z_spacing_size":750,"z_spacing_unit":"nm"},.75)):
         dest=tmp_path / ("ordinal.tif" if expected is None else "physical.tif")
-        report=mutate(src,dest,input_type="ome_tiff",float32_mantissa_bits=10,
+        report=mutate(src,dest,input_format="ome_tiff",float32_mantissa_bits=10,
                       compression="Deflate",tile_size=16,pyramid_levels=0,**params)
         validate_report(report,"dataset_operation_report.schema.json")
         assert report["writer_report"]["image"]["z_spacing_um"] == expected
-        with open_dataset(dest,input_type="ome_tiff") as ds, ds.plane(t=1,z=3) as img:
+        with open_dataset(dest,input_format="ome_tiff") as ds, ds.plane(t=1,z=3) as img:
             assert img.asarray().shape == values[1,3].shape
 
 
@@ -161,11 +161,11 @@ def test_cli_can_convert_with_explicit_z_interpretation(tmp_path,flag):
     src, _ = source_tiff(tmp_path)
     dest = tmp_path / "cli.ome.tif"
     options = [flag] if flag == "--z-spacing-ordinal" else [flag, "500", "--z-spacing-unit", "nm"]
-    result = CliRunner().invoke(main,["convert",str(src),"--type","ome_tiff", "-o", str(dest),
+    result = CliRunner().invoke(main,["convert",str(src),"--input-format","ome_tiff", "-o", str(dest),
                                       "--compression","Deflate", "--tile-size","16",
                                       "--pyramid-levels","0", *options])
     assert result.exit_code == 0, (result.output, result.exception)
-    with open_dataset(dest,input_type="ome_tiff") as ds:
+    with open_dataset(dest,input_format="ome_tiff") as ds:
         axis=ds.axis_info("Z")
         if flag == "--z-spacing-ordinal":
             assert axis.unit is None
@@ -181,12 +181,12 @@ def test_ome_zarr_input_requires_explicit_z_intent(tmp_path):
         # Low-level writers are allowed to represent an uncalibrated ordinal dataset.
         OMEZarrWriter(zarr_source,tile_size=16,pyramid_levels=0).write_dataset(ds)
     with pytest.raises(ValueError,match="--z-spacing-ordinal"):
-        convert(zarr_source,tmp_path/"refused.tif",input_type="ome_zarr")
+        convert(zarr_source,tmp_path/"refused.tif",input_format="ome_zarr")
     dest=tmp_path/"ordinal.tif"
-    report=convert(zarr_source,dest,input_type="ome_zarr",z_spacing_ordinal=True,
+    report=convert(zarr_source,dest,input_format="ome_zarr",z_spacing_ordinal=True,
                    compression="Deflate",tile_size=16,pyramid_levels=0)
     assert report["input"]["z_spacing_policy"]=="ordinal"
-    with open_dataset(dest,input_type="ome_tiff") as ds:
+    with open_dataset(dest,input_format="ome_tiff") as ds:
         assert ds.axis_info("Z").unit is None
         with ds.plane(t=1,z=3) as img:
             np.testing.assert_array_equal(img.asarray(),data[1,3])

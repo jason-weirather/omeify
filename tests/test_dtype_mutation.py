@@ -77,7 +77,7 @@ def test_auto_preserves_integer_scale_when_float_values_show_integer_ancestry(
     report = mutate(
         source,
         output,
-        input_type="ome_tiff",
+        input_format="ome_tiff",
         dtype="uint8",
         range_mode="auto",
         compression="Uncompressed",
@@ -119,7 +119,7 @@ def test_auto_preserves_1500_count_scale_in_uint16_but_rescales_for_uint8(
     uint16_report = mutate(
         source,
         uint16_output,
-        input_type="ome_tiff",
+        input_format="ome_tiff",
         dtype="uint16",
         range_mode="auto",
         compression="Uncompressed",
@@ -137,7 +137,7 @@ def test_auto_preserves_1500_count_scale_in_uint16_but_rescales_for_uint8(
     uint8_report = mutate(
         source,
         uint8_output,
-        input_type="ome_tiff",
+        input_format="ome_tiff",
         dtype="uint8",
         range_mode="auto",
         compression="Uncompressed",
@@ -163,7 +163,7 @@ def test_auto_does_not_percentile_clip_a_rare_bright_pixel(tmp_path: Path) -> No
     report = mutate(
         source,
         output,
-        input_type="ome_tiff",
+        input_format="ome_tiff",
         dtype="uint8",
         range_mode="auto",
         compression="Uncompressed",
@@ -190,7 +190,7 @@ def test_mutate_reads_indica_float_source_directly_without_float_ome_intermediat
     report = mutate(
         source,
         output,
-        input_type="indica_mif",
+        input_format="indica",
         dtype="uint16",
         range_mode="auto",
         compression="Uncompressed",
@@ -198,7 +198,7 @@ def test_mutate_reads_indica_float_source_directly_without_float_ome_intermediat
         pyramid_levels=0,
     )
 
-    assert report["options"]["input_type"] == "indica_mif"
+    assert report["options"]["input_format"] == "indica"
     assert report["input_file"]["pixel_size"] == [0.5, 0.4, "µm"]
     assert all(
         channel["mapping"]["name"] == "identity"
@@ -220,7 +220,7 @@ def test_auto_uses_zero_anchored_scaling_when_subinteger_values_look_continuous(
     report = mutate(
         source,
         output,
-        input_type="ome_tiff",
+        input_format="ome_tiff",
         dtype="uint16",
         range_mode="auto",
         compression="Uncompressed",
@@ -265,7 +265,7 @@ def test_auto_preserves_broad_source_scale_when_unit_rounding_loss_is_small(
     preserved_report = mutate(
         source,
         preserved,
-        input_type="ome_tiff",
+        input_format="ome_tiff",
         dtype="uint8",
         range_mode="auto",
         compression="Uncompressed",
@@ -280,7 +280,7 @@ def test_auto_preserves_broad_source_scale_when_unit_rounding_loss_is_small(
     scaled_report = mutate(
         source,
         scaled,
-        input_type="ome_tiff",
+        input_format="ome_tiff",
         dtype="uint8",
         range_mode="auto",
         auto_max_normalized_rmse=0.0,
@@ -303,7 +303,7 @@ def test_preserve_mode_forces_source_scale_and_rejects_an_unrepresentable_range(
     report = mutate(
         source,
         output,
-        input_type="ome_tiff",
+        input_format="ome_tiff",
         dtype="uint8",
         range_mode="preserve",
         compression="Uncompressed",
@@ -323,7 +323,7 @@ def test_preserve_mode_forces_source_scale_and_rejects_an_unrepresentable_range(
         mutate(
             too_wide,
             tmp_path / "too-wide.uint8.ome.tif",
-            input_type="ome_tiff",
+            input_format="ome_tiff",
             dtype="uint8",
             range_mode="preserve",
             compression="Uncompressed",
@@ -344,7 +344,7 @@ def test_auto_rejects_negative_values_and_full_range_maps_them_explicitly(
         mutate(
             source,
             output,
-            input_type="ome_tiff",
+            input_format="ome_tiff",
             dtype="uint8",
             range_mode="auto",
             compression="Uncompressed",
@@ -356,7 +356,7 @@ def test_auto_rejects_negative_values_and_full_range_maps_them_explicitly(
     report = mutate(
         source,
         output,
-        input_type="ome_tiff",
+        input_format="ome_tiff",
         dtype="uint8",
         range_mode="full",
         compression="Uncompressed",
@@ -387,7 +387,7 @@ def test_mutation_rejects_nonfinite_values_before_writing(tmp_path: Path) -> Non
         mutate(
             source,
             output,
-            input_type="ome_tiff",
+            input_format="ome_tiff",
             dtype="uint16",
             compression="Uncompressed",
             tile_size=16,
@@ -410,7 +410,7 @@ def test_mutation_cli_emits_structured_per_channel_report(tmp_path: Path) -> Non
             str(source),
             "--output",
             str(output),
-            "--type",
+            "--input-format",
             "ome_tiff",
             "--dtype",
             "uint8",
@@ -455,7 +455,7 @@ def test_mutation_python_api_supports_convert_channel_rename_semantics(
     name_report = mutate(
         source,
         name_output,
-        input_type="ome_tiff",
+        input_format="ome_tiff",
         dtype="uint16",
         range_mode="full",
         rename_channels={"A": "Alpha", "C": "Gamma"},
@@ -481,7 +481,7 @@ def test_mutation_python_api_supports_convert_channel_rename_semantics(
     index_report = mutate(
         source,
         index_output,
-        input_type="ome_tiff",
+        input_format="ome_tiff",
         dtype="uint16",
         range_mode="full",
         rename_channels={0: "First", 2: "Third"},
@@ -499,7 +499,7 @@ def test_mutation_python_api_supports_convert_channel_rename_semantics(
         mutate(
             source,
             tmp_path / "missing-mode.ome.tif",
-            input_type="ome_tiff",
+            input_format="ome_tiff",
             dtype="uint16",
             range_mode="full",
             rename_channels={"A": "Alpha"},
@@ -524,7 +524,7 @@ def test_mutation_cli_accepts_channel_rename_json_with_interspersed_options(
         main,
         [
             "mutate",
-            "--type",
+            "--input-format",
             "ome_tiff",
             "--series",
             "0",
@@ -583,7 +583,7 @@ def test_mutation_cli_trims_float32_mantissa_and_updates_ome_significant_bits(
             str(source),
             "--output",
             str(output),
-            "--type",
+            "--input-format",
             "ome_tiff",
             "--float32-mantissa-bits",
             "11",
@@ -631,7 +631,7 @@ def test_mutation_cli_requires_exactly_one_pixel_mutation(tmp_path: Path) -> Non
             str(source),
             "--output",
             str(tmp_path / "missing.ome.tif"),
-            "--type",
+            "--input-format",
             "ome_tiff",
         ],
     )
@@ -645,7 +645,7 @@ def test_mutation_cli_requires_exactly_one_pixel_mutation(tmp_path: Path) -> Non
             str(source),
             "--output",
             str(tmp_path / "both.ome.tif"),
-            "--type",
+            "--input-format",
             "ome_tiff",
             "--dtype",
             "uint16",
@@ -666,7 +666,7 @@ def test_float32_precision_mutation_rejects_full_precision_noop(tmp_path: Path) 
         mutate(
             source,
             tmp_path / "full-precision-output.ome.tif",
-            input_type="ome_tiff",
+            input_format="ome_tiff",
             float32_mantissa_bits=23,
             compression="Uncompressed",
             tile_size=16,

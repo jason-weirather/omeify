@@ -11,8 +11,25 @@ from .pixel_size import PixelSize
 from .read_cache import DEFAULT_CACHE_BYTES
 
 
+class QPTiffReader(FileImage, MultichannelImage):
+    """Read one QPI series as validated RGB samples or separate scalar pages."""
+
+    input_format_description = "Akoya QPTIFF"
+
+    def __init__(
+        self, path: str | Path, *, series: int = 0,
+        channel_name_field: ChannelNameField | None = None,
+        pixel_size: PixelSize | None = None, cache_bytes: int = DEFAULT_CACHE_BYTES,
+    ) -> None:
+        super().__init__(VendorSource(
+            path, profile="qptiff", description=self.input_format_description,
+            series=series, pixel_size=pixel_size, channel_name_field=channel_name_field,
+            cache_bytes=cache_bytes,
+        ))
+
+
 class AkoyaMIFQPTiffReader(FileImage, MultichannelImage):
-    input_type_description = "Akoya mIF QPTIFF"
+    input_format_description = "Akoya mIF QPTIFF"
 
     def __init__(
         self,
@@ -23,13 +40,13 @@ class AkoyaMIFQPTiffReader(FileImage, MultichannelImage):
         cache_bytes: int = DEFAULT_CACHE_BYTES,
     ) -> None:
         super().__init__(VendorSource(
-            path, profile="akoya_mif_qptiff", description=self.input_type_description,
+            path, profile="akoya_mif_qptiff", description=self.input_format_description,
             series=series, pixel_size=pixel_size, cache_bytes=cache_bytes,
         ))
 
 
 class AkoyaFusionQPTiffReader(FileImage, MultichannelImage):
-    input_type_description = "Akoya Fusion multiplex QPTIFF"
+    input_format_description = "Akoya Fusion multiplex QPTIFF"
 
     def __init__(
         self, path: str | Path, *, series: int = 0,
@@ -37,14 +54,14 @@ class AkoyaFusionQPTiffReader(FileImage, MultichannelImage):
         cache_bytes: int = DEFAULT_CACHE_BYTES,
     ) -> None:
         super().__init__(VendorSource(
-            path, profile="akoya_fusion_qptiff", description=self.input_type_description,
+            path, profile="akoya_fusion_qptiff", description=self.input_format_description,
             series=series, pixel_size=pixel_size, channel_name_field=channel_name_field,
             cache_bytes=cache_bytes,
         ))
 
 
 class IndicaMIFTiffReader(FileImage, MultichannelImage):
-    input_type_description = "Indica Labs/HALO mIF TIFF"
+    input_format_description = "Indica Labs/HALO mIF TIFF"
 
     def __init__(
         self,
@@ -55,13 +72,13 @@ class IndicaMIFTiffReader(FileImage, MultichannelImage):
         cache_bytes: int = DEFAULT_CACHE_BYTES,
     ) -> None:
         super().__init__(VendorSource(
-            path, profile="indica_mif", description=self.input_type_description,
+            path, profile="indica", description=self.input_format_description,
             series=series, pixel_size=pixel_size, cache_bytes=cache_bytes,
         ))
 
 
 class AkoyaHEQPTiffReader(FileImage, RGBImage):
-    input_type_description = "Akoya H&E QPTIFF"
+    input_format_description = "Akoya H&E QPTIFF"
 
     def __init__(
         self,
@@ -72,13 +89,13 @@ class AkoyaHEQPTiffReader(FileImage, RGBImage):
         cache_bytes: int = DEFAULT_CACHE_BYTES,
     ) -> None:
         super().__init__(VendorSource(
-            path, profile="akoya_he_qptiff", description=self.input_type_description,
+            path, profile="akoya_he_qptiff", description=self.input_format_description,
             series=series, pixel_size=pixel_size, cache_bytes=cache_bytes,
         ))
 
 
 class AperioSVSReader(FileImage, RGBImage):
-    input_type_description = "Aperio SVS"
+    input_format_description = "Aperio SVS"
 
     def __init__(
         self,
@@ -89,7 +106,7 @@ class AperioSVSReader(FileImage, RGBImage):
         cache_bytes: int = DEFAULT_CACHE_BYTES,
     ) -> None:
         super().__init__(VendorSource(
-            path, profile="svs", description=self.input_type_description,
+            path, profile="svs", description=self.input_format_description,
             series=series, pixel_size=pixel_size, cache_bytes=cache_bytes,
         ))
 
@@ -97,14 +114,14 @@ class AperioSVSReader(FileImage, RGBImage):
 class LeicaSCNHEReader(FileImage, RGBImage):
     """One Leica SCN brightfield image, selected by its XML <image> index."""
 
-    input_type_description = "Leica SCN H&E/brightfield"
+    input_format_description = "Leica SCN brightfield"
 
     def __init__(
         self, path: str | Path, *, series: int = 0, pixel_size: PixelSize | None = None,
         cache_bytes: int = DEFAULT_CACHE_BYTES,
     ) -> None:
         super().__init__(VendorSource(
-            path, profile="scn_he", description=self.input_type_description,
+            path, profile="scn", description=self.input_format_description,
             series=series, pixel_size=pixel_size, cache_bytes=cache_bytes,
         ))
 
@@ -112,7 +129,7 @@ class LeicaSCNHEReader(FileImage, RGBImage):
 class NDPIReader(FileImage, MultichannelImage):
     """One NanoZoomer slide or standalone fluorescence member, no sibling discovery."""
 
-    input_type_description = "Hamamatsu NDPI"
+    input_format_description = "Hamamatsu NDPI"
 
     def __init__(self, path: str | Path, *, series: int = 0, pixel_size: PixelSize | None = None,
                  z: int | None = None, cache_bytes: int = DEFAULT_CACHE_BYTES) -> None:
@@ -124,7 +141,7 @@ class NDPIReader(FileImage, MultichannelImage):
 class NDPISReader(FileImage, MultichannelImage):
     """A local NanoZoomer image set in explicit manifest order."""
 
-    input_type_description = "Hamamatsu NDPIS"
+    input_format_description = "Hamamatsu NDPIS"
 
     def __init__(self, path: str | Path, *, series: int = 0, pixel_size: PixelSize | None = None,
                  z: int | None = None, cache_bytes: int = DEFAULT_CACHE_BYTES) -> None:

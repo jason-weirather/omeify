@@ -19,7 +19,7 @@
   ],
   "properties": {
     "schema": {
-      "const": "omeify.convert/2"
+      "const": "omeify.convert/3"
     },
     "ome": {
       "oneOf": [

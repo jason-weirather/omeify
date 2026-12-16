@@ -109,6 +109,8 @@ def discover_images(store, group_path="", *, metadata_nodes=None) -> tuple[tuple
 class ZarrSource(ImageSource):
     supports_prefetch = True
 
+    _input_format = "ome_zarr"
+
     def __init__(self, path: str | Path, *, series=0, group="", z=None, t=None,
                  image_type=None, intrinsic_only=False, storage_options=None,
                  cache_bytes=DEFAULT_CACHE_BYTES, _allow_default_selection=False):
@@ -329,7 +331,7 @@ class OMEZarrReader(PlaneReaderMixin, Image):
     a plate/scene; series selects a declared collection image or multiscale entry.
     Unannotated three-channel arrays remain multichannel, never inferred RGB.
     """
-    input_type_description = "OME-Zarr"
+    input_format_description = "OME-Zarr"
 
     def __init__(self, path: str | Path, *, series=0, group="", z=None, t=None,
                  image_type=None, intrinsic_only=False, storage_options=None,

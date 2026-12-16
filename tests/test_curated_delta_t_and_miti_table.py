@@ -45,7 +45,7 @@ def example(tmp_path, *, deltas=True, exposure=True, position=True, timing=True)
 
 def test_timing_selection_and_unitless_source_extras_do_not_block(tmp_path):
     path, _ = example(tmp_path)
-    with open_dataset(path, input_type="ome_tiff") as ds:
+    with open_dataset(path, input_format="ome_tiff") as ds:
         entries = plane_delta_t(ds)
         assert len(entries) == 12
         assert entries[0] == (0, 0, 0, 0.)
@@ -58,7 +58,7 @@ def test_timing_selection_and_unitless_source_extras_do_not_block(tmp_path):
 
 def test_generated_tiff_xml_is_minimal_and_preserves_timing(tmp_path):
     path, _ = example(tmp_path)
-    with open_dataset(path, input_type="ome_tiff") as ds:
+    with open_dataset(path, input_format="ome_tiff") as ds:
         src = DatasetPlaneSource(ds)
         xml = generate_ome_xml(src.spec, [src.spec.shape], plane_delta_t=src.plane_delta_t)["xml_string"]
         verdict = validate_miti_ome_tiff_header(xml)
@@ -80,7 +80,7 @@ def test_generated_tiff_xml_is_minimal_and_preserves_timing(tmp_path):
 
 def test_regular_timeincrement_without_deltat_is_sufficient(tmp_path):
     path, _ = example(tmp_path, deltas=False)
-    with open_dataset(path, input_type="ome_tiff") as ds:
+    with open_dataset(path, input_format="ome_tiff") as ds:
         src = DatasetPlaneSource(ds)
         assert src.plane_delta_t == ()
         xml = generate_ome_xml(src.spec, [src.spec.shape])["xml_string"]
@@ -91,7 +91,7 @@ def test_regular_timeincrement_without_deltat_is_sufficient(tmp_path):
 
 def test_no_acquisition_measurements_are_required(tmp_path):
     path, _ = example(tmp_path, deltas=False, exposure=False, position=False, timing=False)
-    with open_dataset(path, input_type="ome_tiff") as ds:
+    with open_dataset(path, input_format="ome_tiff") as ds:
         assert plane_delta_t(ds) == ()
         assert ds.axis_info("T").scale is None
         ds.require_regular_export()
@@ -99,7 +99,7 @@ def test_no_acquisition_measurements_are_required(tmp_path):
 
 def test_json_schema_allows_only_bounded_canonical_delta_t(tmp_path):
     path, _ = example(tmp_path)
-    with open_dataset(path, input_type="ome_tiff") as ds:
+    with open_dataset(path, input_format="ome_tiff") as ds:
         src = DatasetPlaneSource(ds)
         plan = plan_volume_pyramid((src.spec.size_z, src.spec.size_y, src.spec.size_x),
                                    tile_size=16, chunk_z=1, levels=0, axes="xy")
@@ -113,7 +113,7 @@ def test_json_schema_allows_only_bounded_canonical_delta_t(tmp_path):
 
 def test_miti_profile_detects_bad_plane_timing(tmp_path):
     path, _ = example(tmp_path)
-    with open_dataset(path, input_type="ome_tiff") as ds:
+    with open_dataset(path, input_format="ome_tiff") as ds:
         src = DatasetPlaneSource(ds)
         xml = generate_ome_xml(src.spec, [src.spec.shape], plane_delta_t=src.plane_delta_t)["xml_string"]
     root = etree.fromstring(xml.encode())
@@ -154,13 +154,13 @@ def test_inspect_show_miti_is_appended_without_changing_default(tmp_path):
 def test_real_tiff_conversion_and_mutation_drop_extra_measurements(tmp_path):
     path, values = example(tmp_path)
     out = tmp_path / "normalized.ome.tif"
-    convert(path, out, input_type="ome_tiff", compression="Deflate", tile_size=16,
+    convert(path, out, input_format="ome_tiff", compression="Deflate", tile_size=16,
             pyramid_levels=0)
     with tifffile.TiffFile(out) as tf:
         xml = tf.ome_metadata
         assert "ExposureTime" not in xml and "PositionZ" not in xml
         assert len(etree.fromstring(xml.encode()).findall(".//{*}Plane")) == 12
-    with open_dataset(out, input_type="ome_tiff") as ds:
+    with open_dataset(out, input_format="ome_tiff") as ds:
         assert plane_delta_t(ds)[-1] == (1, 1, 2, 10.9)
         np.testing.assert_array_equal(ds.read_block(0, 16, 0, 17, z=slice(None), t=slice(None)), values)
     # Explicit precision mutation must keep the same timing semantics.
@@ -173,26 +173,26 @@ def test_real_tiff_conversion_and_mutation_drop_extra_measurements(tmp_path):
                                                      10, 10.1, 10.3, 10.5, 10.6, 10.9]}},
                      photometric="minisblack")
     mutated = tmp_path / "compact.ome.tif"
-    mutate(float_source, mutated, input_type="ome_tiff", float32_mantissa_bits=11,
+    mutate(float_source, mutated, input_format="ome_tiff", float32_mantissa_bits=11,
            compression="Deflate", tile_size=16, pyramid_levels=0)
-    with open_dataset(mutated, input_type="ome_tiff") as ds:
+    with open_dataset(mutated, input_format="ome_tiff") as ds:
         assert plane_delta_t(ds)[-1] == (1, 1, 2, 10.9)
 
 
 def test_real_zarr_roundtrip_keeps_delta_t(tmp_path):
     path, values = example(tmp_path)
     zarr_path = tmp_path / "timed.zarr"
-    convert(path, zarr_path, input_type="ome_tiff", output_format="ome_zarr",
+    convert(path, zarr_path, input_format="ome_tiff", output_format="ome_zarr",
             tile_size=16, pyramid_levels=0)
     import zarr
     root = zarr.open_group(str(zarr_path), mode="r")
     assert len(root.attrs["omeify"]["plane_delta_t"]["entries"]) == 12
     root.store.close()
-    with open_dataset(zarr_path, input_type="ome_zarr") as ds:
+    with open_dataset(zarr_path, input_format="ome_zarr") as ds:
         assert plane_delta_t(ds)[-1] == (1, 1, 2, 10.9)
     out = tmp_path / "roundtrip.ome.tif"
-    convert(zarr_path, out, input_type="ome_zarr", compression="Deflate",
+    convert(zarr_path, out, input_format="ome_zarr", compression="Deflate",
             tile_size=16, pyramid_levels=0)
-    with open_dataset(out, input_type="ome_tiff") as ds:
+    with open_dataset(out, input_format="ome_tiff") as ds:
         assert plane_delta_t(ds)[-1] == (1, 1, 2, 10.9)
         np.testing.assert_array_equal(ds.read_block(0, 16, 0, 17, z=slice(None), t=slice(None)), values)

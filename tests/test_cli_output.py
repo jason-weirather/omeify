@@ -13,7 +13,7 @@ from omeify.cli import main
 
 @pytest.fixture(params=["convert", "mutate"])
 def image_command(request: pytest.FixtureRequest) -> list[str]:
-    arguments = [request.param, "--type", "ome_tiff"]
+    arguments = [request.param, "--input-format", "ome_tiff"]
     if request.param == "mutate":
         arguments += ["--dtype", "uint16"]
     return arguments

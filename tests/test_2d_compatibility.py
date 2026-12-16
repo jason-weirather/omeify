@@ -41,7 +41,7 @@ def test_valid_ome_tiff_without_optional_channel_elements_opens(tmp_path, channe
     expected = values[0] if channels == 1 else values
     with OMETiffReader(path) as image:
         np.testing.assert_array_equal(image.asarray(), expected)
-    with open_dataset(path, input_type="ome_tiff") as dataset:
+    with open_dataset(path, input_format="ome_tiff") as dataset:
         with dataset.plane() as plane:
             np.testing.assert_array_equal(plane.asarray(), expected)
 
@@ -59,7 +59,7 @@ def test_optional_singleton_zt_metadata_does_not_break_2d(tmp_path, extra):
                      metadata=metadata("YX", **extra))
     with OMETiffReader(path) as image:
         np.testing.assert_array_equal(image.asarray(), values)
-    with open_dataset(path, input_type="ome_tiff") as dataset:
+    with open_dataset(path, input_format="ome_tiff") as dataset:
         if extra.get("PhysicalSizeZUnit") in {"pixel", "reference frame"}:
             assert dataset.axis_info("Z").scale is None
         if extra.get("PhysicalSizeZUnit") == "fm":
@@ -83,7 +83,7 @@ def test_dataset_plane_uses_ome_calibration_over_conflicting_tiff_tags(tmp_path)
                      resolutionunit="CENTIMETER")  # TIFF says 1.0 µm, OME says 0.5
     with OMETiffReader(path) as image:
         assert image.pixel_size == PixelSize(.5, .5, "µm")
-    with open_dataset(path, input_type="ome_tiff") as dataset:
+    with open_dataset(path, input_format="ome_tiff") as dataset:
         with dataset.plane() as plane:
             assert plane.pixel_size == PixelSize(.5, .5, "µm")
             np.testing.assert_array_equal(plane.asarray(), values)
@@ -99,7 +99,7 @@ def test_invalid_stack_precision_is_rejected_before_overwriting(tmp_path):
     for scope in ({"t": 0}, {}):
         destination.write_bytes(sentinel)
         with pytest.raises(ValueError, match="retains full float32 precision"):
-            mutate(path, destination, input_type="ome_tiff", float32_mantissa_bits=23,
+            mutate(path, destination, input_format="ome_tiff", float32_mantissa_bits=23,
                    compression="Deflate", tile_size=16, pyramid_levels=0, **scope)
         assert destination.read_bytes() == sentinel
 
@@ -114,8 +114,8 @@ def test_selected_tiff_plane_is_recorded_in_all_operation_reports(tmp_path):
     tifffile.imwrite(float_path, values.astype(np.float32), ome=True,
                      photometric="minisblack", metadata=extra)
     common = dict(z=2, t=1, compression="Uncompressed", tile_size=16, pyramid_levels=0)
-    conversion = convert(path, tmp_path / "converted.ome.tif", input_type="ome_tiff", **common)
-    mutation = mutate(float_path, tmp_path / "mutated.ome.tif", input_type="ome_tiff",
+    conversion = convert(path, tmp_path / "converted.ome.tif", input_format="ome_tiff", **common)
+    mutation = mutate(float_path, tmp_path / "mutated.ome.tif", input_format="ome_tiff",
                       float32_mantissa_bits=10, **common)
     for report, schema in ((conversion, "conversion_report.schema.json"),
                            (mutation, "mutation_report.schema.json")):
@@ -168,7 +168,7 @@ def test_optional_channel_fallback_uses_physical_rgb_sample_group(tmp_path):
         pixels.remove(channel)
     tifffile.imwrite(path, values, photometric="rgb", metadata=None,
                      description=etree.tostring(root))
-    with open_dataset(path, input_type="ome_tiff") as dataset:
+    with open_dataset(path, input_format="ome_tiff") as dataset:
         assert dataset.axes == "TZYXS"
         with dataset.plane() as image:
             assert image.image_type == "rgb"
@@ -191,7 +191,7 @@ def test_selected_zarr_plane_crop_records_group_and_indices(tmp_path):
         ),
     ) as ds:
         OMEZarrWriter(path, tile_size=16, pyramid_levels=0).write_dataset(ds)
-    cropped = crop(path, tmp_path / "cropped.zarr", input_type="ome_zarr",
+    cropped = crop(path, tmp_path / "cropped.zarr", input_format="ome_zarr",
                    output_format="ome_zarr", group="", z=2, t=1,
                    bounds=(1, 2, 15, 16), tile_size=16, pyramid_levels=0)
     assert (cropped["source_group"], cropped["source_z"], cropped["source_t"]) == ("", 2, 1)

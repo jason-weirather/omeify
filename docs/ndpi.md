@@ -10,8 +10,8 @@ There is no vendor SDK, external converter or additional reader dependency.
 
 ```bash
 omeify inspect slide.ndpi
-omeify convert slide.ndpi --type ndpi -o slide.ome.tif
-omeify convert signal.ndpi --type ndpi -o signal.ome.zarr --output-format ome_zarr
+omeify convert slide.ndpi -o slide.ome.tif
+omeify convert signal.ndpi -o signal.ome.zarr --output-format ome_zarr
 ```
 
 An RGB slide has one logical RGB channel and returns `YXS` uint8 regions.
@@ -35,8 +35,8 @@ with open_image("slide.ndpi") as slide:
 ```bash
 omeify inspect panel.ndpis
 omeify inspect panel.ndpis --json -o panel.json
-omeify convert panel.ndpis --type ndpis -o panel.ome.tif
-omeify convert panel.ndpis --type ndpis --named-channel DNA 0 --channel 2 -o subset.ome.tif
+omeify convert panel.ndpis -o panel.ome.tif
+omeify convert panel.ndpis --named-channel DNA 0 --channel 2 -o subset.ome.tif
 ```
 
 ```python
@@ -107,7 +107,7 @@ identify pyramid levels. Macro and map images are available for structural
 inspection only. Repeated magnifications at distinct focus offsets (65424)
 require a plane selection. `inspect` lists offsets in nm in ascending order.
 For offsets −100, 0 and +100 nm, select the middle plane with
-`omeify convert stack.ndpi --type ndpi --z-index 1 -o middle.ome.tif`
+`omeify convert stack.ndpi --input-format ndpi --z-index 1 -o middle.ome.tif`
 or `open_image("stack.ndpi", z=1)`. An index is an ordinal, not a signed
 distance. Single-image operations including `convert` still require this
 selection for a multifocal slide.

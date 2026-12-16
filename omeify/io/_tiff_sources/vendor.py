@@ -4,13 +4,11 @@ import logging
 import re
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 import numpy as np
 import tifffile
 
-
-from .base import TiffSource
 from ..akoya_qptiff import (
     ChannelNameField,
     consistent_akoya_pixel_size,
@@ -18,29 +16,36 @@ from ..akoya_qptiff import (
     select_akoya_channel_name,
 )
 from ..image_metadata import ImageMetadata
-from ..leica_scn import (
-    SCNImage, SCNMetadata, build_leica_scn_he_series, parse_leica_scn, scn_he_pixel_size,
-)
 from ..indica_mif import (
     IndicaMIFMetadata,
     build_indica_mif_series,
     parse_indica_mif_metadata,
+)
+from ..leica_scn import (
+    SCNImage,
+    SCNMetadata,
+    build_leica_scn_he_series,
+    parse_leica_scn,
+    scn_he_pixel_size,
 )
 from ..pixel_size import (
     PixelSize,
     consistent_tiff_resolution_pixel_size,
 )
 from ..read_cache import DEFAULT_CACHE_BYTES
+from ..tiff import validate_rgb_page
+from .base import TiffSource
 
 LOGGER = logging.getLogger(__name__)
 
 SourceProfile = Literal[
+    "qptiff",
     "akoya_mif_qptiff",
     "akoya_fusion_qptiff",
     "akoya_he_qptiff",
     "svs",
-    "scn_he",
-    "indica_mif",
+    "scn",
+    "indica",
 ]
 
 _SUPPORTED_PLANAR_DTYPES = {
@@ -65,22 +70,22 @@ class VendorSource(TiffSource):
     def __init__(
         self, path: str | Path, *, profile: SourceProfile,
         description: str, series: int = 0, pixel_size: PixelSize | None = None,
-        channel_name_field: ChannelNameField = "name",
+        channel_name_field: ChannelNameField | None = None,
         cache_bytes: int = DEFAULT_CACHE_BYTES,
     ) -> None:
         super().__init__(path, series=series, cache_bytes=cache_bytes)
-        if channel_name_field not in {"name", "biomarker", "auto"}:
+        if channel_name_field not in {None, "name", "biomarker", "auto"}:
             raise ValueError("channel_name_field must be 'name', 'biomarker', or 'auto'")
         if pixel_size is not None and not isinstance(pixel_size, PixelSize):
             raise TypeError("pixel_size must be PixelSize")
-        if profile not in {"akoya_mif_qptiff", "akoya_fusion_qptiff", "akoya_he_qptiff",
-                           "svs", "scn_he", "indica_mif"}:
+        if profile not in get_args(SourceProfile):
             raise ValueError("Unsupported vendor source profile")
         self.profile = profile
-        self.input_type_description = description
+        self._input_format = "qptiff" if profile.startswith("akoya_") else profile
+        self.input_format_description = description
         self.pixel_size_override = pixel_size
         self.channel_name_field = channel_name_field
-        self.image_type = ("rgb" if profile in {"svs", "scn_he", "akoya_he_qptiff"}
+        self.image_type = ("rgb" if profile in {"svs", "scn", "akoya_he_qptiff"}
                            else "multichannel")
         self._pages: list[tifffile.TiffPage] = []
         self._level0 = None
@@ -94,14 +99,14 @@ class VendorSource(TiffSource):
         self._origin_yx: tuple[float, float] | None = None
 
     def _load_file(self, tiff: tifffile.TiffFile) -> None:
-        if self.profile == "indica_mif":
+        if self.profile == "indica":
             if self.series_index != 0:
                 raise IndexError("Indica mIF TIFF contains one XML-defined image; series must be 0")
             self._indica_metadata = parse_indica_mif_metadata(tiff.pages.first.description)
             self._series = build_indica_mif_series(tiff, self._indica_metadata)
             self._level0 = self._series
             self._pages = [item.aspage() for item in self._series.pages]
-        elif self.profile == "scn_he":
+        elif self.profile == "scn":
             self._scn_metadata = parse_leica_scn(tiff)
             if self.series_index >= len(self._scn_metadata.images):
                 raise IndexError(
@@ -115,10 +120,24 @@ class VendorSource(TiffSource):
         else:
             self._validate_container(tiff)
             self._series, self._level0, self._pages = self._select_series(tiff)
+        if self.profile == "qptiff":
+            self.image_type = self._qpi_image_type()
         if self.image_type == "rgb":
             self._inspect_rgb()
         else:
             self._inspect_planar()
+
+    def _qpi_image_type(self) -> str:
+        # Baseline, thumbnail and associated series in one file can differ.
+        if len(self._pages) == 1 and self._pages[0].samplesperpixel == 3:
+            validate_rgb_page(self._pages[0], context="QPTIFF")
+            if self.channel_name_field is not None:
+                raise ValueError("channel_name_field only applies to scalar QPTIFF channels")
+            return "rgb"
+        if any(page.samplesperpixel != 1 or page.photometric != tifffile.PHOTOMETRIC.MINISBLACK
+               for page in self._pages):
+            raise ValueError("QPTIFF requires one RGB page or separate MINISBLACK channel pages")
+        return "multichannel"
 
     def _close(self) -> None:
         super()._close()
@@ -151,15 +170,15 @@ class VendorSource(TiffSource):
     def series_names(self) -> tuple[str | None, ...]:
         if self._tiff is None:
             raise RuntimeError("TIFF source is not open")
-        if self.profile == "scn_he":
+        if self.profile == "scn":
             assert self._scn_metadata is not None
             return tuple(image.name for image in self._scn_metadata.images)
-        if self.profile == "indica_mif":
+        if self.profile == "indica":
             return (None,)
         return tuple(series.name or None for series in self._tiff.series)
 
     def _validate_container(self, tiff: tifffile.TiffFile) -> None:
-        if self.profile in {"akoya_mif_qptiff", "akoya_fusion_qptiff", "akoya_he_qptiff"}:
+        if self._input_format == "qptiff":
             if not tiff.is_qpi:
                 raise ValueError(
                     f"{type(self).__name__} requires an Akoya/PerkinElmer QPI TIFF source"
@@ -221,7 +240,7 @@ class VendorSource(TiffSource):
 
         metadata: list[dict[str, Any]] = []
         names: list[str] = []
-        if self.profile == "akoya_fusion_qptiff":
+        if self.profile in {"qptiff", "akoya_fusion_qptiff"}:
             parsed = tuple(
                 parse_akoya_qpi_channel_metadata(page.description, channel_index=index)
                 for index, page in enumerate(self._pages)
@@ -229,7 +248,7 @@ class VendorSource(TiffSource):
             for index, item in enumerate(parsed):
                 normalized_name, selected_field = select_akoya_channel_name(
                     item,
-                    self.channel_name_field,
+                    self.channel_name_field or "auto",
                     channel_index=index,
                 )
                 source = item.as_dict()
@@ -245,7 +264,7 @@ class VendorSource(TiffSource):
                     pixel_size=pixel_size,
                 )
             self._pixel_size = self.pixel_size_override or pixel_size
-        elif self.profile == "indica_mif":
+        elif self.profile == "indica":
             metadata_value = getattr(self, "_indica_metadata", None)
             if not isinstance(metadata_value, IndicaMIFMetadata):
                 raise RuntimeError("Indica metadata was not initialized")
@@ -304,7 +323,7 @@ class VendorSource(TiffSource):
             source_pixel_size = self._svs_description_pixel_size(page)
             if source_pixel_size is None:
                 source_pixel_size = self._warn_tiff_resolution_fallback("Aperio MPP")
-        elif self.profile == "scn_he":
+        elif self.profile == "scn":
             assert self._scn_image is not None
             source_pixel_size = scn_he_pixel_size(self._scn_image, page)
         else:
@@ -347,7 +366,7 @@ class VendorSource(TiffSource):
             LOGGER.warning(
                 "%s does not provide expected %s calibration; using TIFF "
                 "XResolution/YResolution/ResolutionUnit tags (%s).",
-                self.input_type_description,
+                self.input_format_description,
                 expected_metadata,
                 pixel_size.to_tuple(),
             )

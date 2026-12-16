@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import tifffile
 
+from ..._calibration import tiff_calibration
 from ..image_metadata import ImageMetadata
 from ..pixel_size import PixelSize, pixel_size_from_tiff_resolution
 from ..read_cache import DEFAULT_CACHE_BYTES
@@ -24,7 +25,19 @@ def _resolution_unit_value(page: tifffile.TiffPage) -> int | None:
     return int(value) if isinstance(value, Integral) and not isinstance(value, bool) else None
 
 
+def _resolution_tags(page: tifffile.TiffPage) -> dict[str, object]:
+    """Report the stored tags without inferring an absent unit or copying vendor text."""
+    evidence = tiff_calibration(page)
+    return {
+        "XResolution": evidence["x"]["rational"],
+        "YResolution": evidence["y"]["rational"],
+        "ResolutionUnit": _resolution_unit_value(page),
+    }
+
+
 class TiffRGBSource(TiffSource):
+    _input_format = "tiff"
+
     def __init__(
         self, path: str | Path, *, series: int = 0,
         pixel_size: PixelSize | None = None, cache_bytes: int = DEFAULT_CACHE_BYTES,
@@ -36,21 +49,21 @@ class TiffRGBSource(TiffSource):
 
     def _load_file(self, tiff: tifffile.TiffFile) -> None:
         if self.series_index != 0:
-            raise IndexError("tiff_rgb supports one RGB image; series must be 0")
+            raise IndexError("TiffRGBReader supports one RGB image; series must be 0")
         if len(tiff.pages) != 1:
-            raise ValueError("tiff_rgb requires exactly one top-level TIFF page")
+            raise ValueError("TiffRGBReader requires exactly one top-level TIFF page")
         page = tiff.pages.first
         if page.subifds:
-            raise ValueError("tiff_rgb requires a single TIFF page without SubIFDs")
-        validate_rgb_page(page, context="tiff_rgb input")
+            raise ValueError("TiffRGBReader requires a single TIFF page without SubIFDs")
+        validate_rgb_page(page, context="TiffRGBReader input")
         if np.dtype(page.dtype) != np.dtype("uint8"):
-            raise TypeError(f"tiff_rgb requires uint8 RGB pixels, found {page.dtype}")
+            raise TypeError(f"TiffRGBReader requires uint8 RGB pixels, found {page.dtype}")
         shape = (int(page.imagelength), int(page.imagewidth), 3)
         if int(page.imagedepth) != 1 or page.axes != "YXS" or tuple(page.shape) != shape:
-            raise ValueError("tiff_rgb requires one two-dimensional YXS RGB plane")
+            raise ValueError("TiffRGBReader requires one two-dimensional YXS RGB plane")
         orientation = page.tags.get("Orientation")
         if orientation is not None and int(orientation.value) != 1:
-            raise ValueError("tiff_rgb requires TOPLEFT Orientation (1) or an absent tag")
+            raise ValueError("TiffRGBReader requires TOPLEFT Orientation (1) or an absent tag")
 
         # Deliberately avoid tiff.series: vendor descriptions, shaped JSON, or
         # OME text must not reinterpret this explicitly selected storage profile.

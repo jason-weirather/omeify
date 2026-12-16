@@ -46,7 +46,7 @@ def test_stack_encoder_without_omexsd_substitute(tmp_path,kind,dtype):
         assert result.verification['base_pixel_values_match']
     with tifffile.TiffFile(path) as independent:
         np.testing.assert_array_equal(independent.series[0].asarray(),a)
-    with open_dataset(path,input_type='ome_tiff',image_type='label' if kind=='label' else None) as back:
+    with open_dataset(path,input_format='ome_tiff',image_type='label' if kind=='label' else None) as back:
         assert back.axis_info('T').origin==8
         assert back.axis_info('Z').origin==10
         assert back.axis_info('Z').scale==2

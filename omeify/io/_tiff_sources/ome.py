@@ -29,6 +29,8 @@ LOGGER = logging.getLogger(__name__)
 class OMESource(TiffSource):
     supports_prefetch = True
 
+    _input_format = "ome_tiff"
+
     def __init__(
         self, path: str | Path, *, series: int = 0, labels: bool = False,
         background_label: int = 0, z=None, t=None,

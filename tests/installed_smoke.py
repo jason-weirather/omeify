@@ -89,7 +89,7 @@ def main() -> None:
             ("ome_zarr", "zarr", OMEZarrReader),
         ):
             path = root / f"from-czi.ome.{suffix}"
-            convert(czi_path, path, input_type="czi", output_format=output_format,
+            convert(czi_path, path, input_format="czi", output_format=output_format,
                     tile_size=16, pyramid_levels=0)
             with reader(path) as image:
                 np.testing.assert_array_equal(image.asarray(), czi_values)
@@ -126,13 +126,13 @@ def main() -> None:
         finally:
             native.store.close()
         converted = root / "from-zarr.ome.tif"
-        report = convert(zarr_path, converted, input_type="ome_zarr", compression="Deflate",
+        report = convert(zarr_path, converted, input_format="ome_zarr", compression="Deflate",
                          tile_size=16, pyramid_levels=2)
         validate_report(report, "conversion_report.schema.json")
         with OMETiffReader(converted) as image:
             np.testing.assert_array_equal(image.asarray(), values)
             assert image.origin_yx == (12.5, -7.0)
-        convert(converted, root / "round-trip.ome.zarr", input_type="ome_tiff",
+        convert(converted, root / "round-trip.ome.zarr", input_format="ome_tiff",
                 output_format="ome_zarr", tile_size=16, pyramid_levels=2)
         with OMEZarrReader(root / "round-trip.ome.zarr") as image:
             np.testing.assert_array_equal(image.asarray(), values)

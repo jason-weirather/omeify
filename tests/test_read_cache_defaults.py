@@ -15,8 +15,8 @@ from omeify.io.source_reader import source_reader
 from omeify.io.tiff import TiffPlaneReader
 
 
-def _write_source(tmp_path, input_type):
-    if input_type == "svs":
+def _write_source(tmp_path, input_format):
+    if input_format == "svs":
         path = tmp_path / "source.svs"
         values = np.arange(32 * 32 * 3, dtype=np.uint8).reshape(32, 32, 3)
         tifffile.imwrite(
@@ -25,8 +25,8 @@ def _write_source(tmp_path, input_type):
         )
     else:
         values = np.arange(32 * 32, dtype=np.uint16).reshape(32, 32)
-        path = tmp_path / ("source.ome.tif" if input_type == "ome_tiff" else "source.zarr")
-        if input_type == "ome_tiff":
+        path = tmp_path / ("source.ome.tif" if input_format == "ome_tiff" else "source.zarr")
+        if input_format == "ome_tiff":
             tifffile.imwrite(
                 path, values, ome=True, photometric="minisblack", tile=(16, 16),
                 compression="lzw", metadata={"axes": "YX"},
@@ -36,11 +36,11 @@ def _write_source(tmp_path, input_type):
     return path, values
 
 
-@pytest.mark.parametrize("input_type", ["ome_tiff", "ome_zarr"])
-def test_default_budget_is_lazy_and_borrowed_planes_share_it(tmp_path, input_type):
+@pytest.mark.parametrize("input_format", ["ome_tiff", "ome_zarr"])
+def test_default_budget_is_lazy_and_borrowed_planes_share_it(tmp_path, input_format):
     values = np.arange(2 * 2 * 32 * 32, dtype=np.uint16).reshape(2, 2, 32, 32)
-    path = tmp_path / ("stack.ome.tif" if input_type == "ome_tiff" else "stack.zarr")
-    if input_type == "ome_tiff":
+    path = tmp_path / ("stack.ome.tif" if input_format == "ome_tiff" else "stack.zarr")
+    if input_format == "ome_tiff":
         tifffile.imwrite(
             path, values, ome=True, photometric="minisblack", tile=(16, 16),
             compression="lzw", metadata={"axes": "ZCYX", "PhysicalSizeZ": 1.0},
@@ -56,7 +56,7 @@ def test_default_budget_is_lazy_and_borrowed_planes_share_it(tmp_path, input_typ
         assert reader.cache_info()["max_bytes"] == DEFAULT_CACHE_BYTES
         assert decoded.info()["resident_bytes"] == 0
         assert decoded.info()["loads"] == 0
-        expected_decoded_budget = (DEFAULT_CACHE_BYTES if input_type == "ome_tiff"
+        expected_decoded_budget = (DEFAULT_CACHE_BYTES if input_format == "ome_tiff"
                                    else DEFAULT_CACHE_BYTES - DEFAULT_CACHE_BYTES // 4)
         assert decoded.max_bytes == expected_decoded_budget
         assert reader.dataset._source is source
@@ -72,19 +72,19 @@ def test_default_budget_is_lazy_and_borrowed_planes_share_it(tmp_path, input_typ
         assert reader.cache_info()["hits"] > 0
         assert reader.cache_info()["resident_bytes"] < DEFAULT_CACHE_BYTES
 
-        with open_dataset(path, input_type=input_type) as independent:
+        with open_dataset(path, input_format=input_format) as independent:
             assert independent._source is not source
             assert independent.cache_info()["max_bytes"] == DEFAULT_CACHE_BYTES
             assert independent._source._block_cache.info()["resident_bytes"] == 0
 
 
-@pytest.mark.parametrize("input_type", ["ome_tiff", "ome_zarr", "svs"])
+@pytest.mark.parametrize("input_format", ["ome_tiff", "ome_zarr", "svs"])
 @pytest.mark.parametrize("budget", [0, 2049])
-def test_factory_override_controls_retention_without_changing_pixels(tmp_path, input_type, budget):
-    path, values = _write_source(tmp_path, input_type)
-    with source_reader(path, input_type=input_type, cache_bytes=budget) as reader:
+def test_factory_cache_budget_preserves_pixels(tmp_path, input_format, budget):
+    path, values = _write_source(tmp_path, input_format)
+    with source_reader(path, input_format=input_format, cache_bytes=budget) as reader:
         decoded = reader._source._block_cache
-        expected_decoded_budget = budget if input_type != "ome_zarr" else budget - budget // 4
+        expected_decoded_budget = budget if input_format != "ome_zarr" else budget - budget // 4
         assert decoded.max_bytes == expected_decoded_budget
 
         for bounds in [(0, 16, 0, 16), (0, 32, 0, 32), (0, 16, 0, 16)]:
@@ -93,7 +93,7 @@ def test_factory_override_controls_retention_without_changing_pixels(tmp_path, i
                 reader.read_region(*bounds), values[y0:y1, x0:x1],
             )
             assert decoded.info()["resident_bytes"] <= expected_decoded_budget
-            if input_type == "ome_zarr":
+            if input_format == "ome_zarr":
                 info = reader.cache_info()
                 assert info["max_bytes"] == budget
                 assert info["encoded_bytes"] <= budget // 4
@@ -104,23 +104,22 @@ def test_factory_override_controls_retention_without_changing_pixels(tmp_path, i
             assert decoded.info()["hits"] == 0
 
 
-@pytest.mark.parametrize(("reader_class", "input_type"), [
-    (AkoyaMIFQPTiffReader, "qptiff_mif"),
-    (AkoyaFusionQPTiffReader, "qptiff_fusion"),
-    (IndicaMIFTiffReader, "indica_mif"),
-    (AkoyaHEQPTiffReader, "qptiff_he"),
+@pytest.mark.parametrize(("reader_class", "input_format"), [
+    (AkoyaMIFQPTiffReader, "qptiff"),
+    (AkoyaFusionQPTiffReader, "qptiff"),
+    (IndicaMIFTiffReader, "indica"),
+    (AkoyaHEQPTiffReader, "qptiff"),
     (AperioSVSReader, "svs"),
-    (LeicaSCNHEReader, "scn_he"),
+    (LeicaSCNHEReader, "scn"),
 ])
 def test_vendor_construction_honors_default_and_factory_override(
-    tmp_path, reader_class, input_type,
+    tmp_path, reader_class, input_format,
 ):
-    # No source is opened during construction. Check every forwarding branch
-    # without fabricating unrelated vendor metadata merely to test a budget.
+    # Direct decoders and the format-level factory defer opening until requested.
     path = tmp_path / "not-opened.tif"
     default = reader_class(path)
     explicit = reader_class(path, cache_bytes=0)
-    selected = source_reader(path, input_type=input_type, cache_bytes=17)
+    selected = source_reader(path, input_format=input_format, cache_bytes=17)
     for reader, expected in [(default, DEFAULT_CACHE_BYTES), (explicit, 0), (selected, 17)]:
         assert not reader.is_open
         assert reader._source._block_cache.info()["max_bytes"] == expected

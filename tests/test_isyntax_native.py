@@ -49,7 +49,7 @@ def test_decoded_rgb_levels_and_owned_regions(slide):
 
 
 def test_dataset_plane_and_block_decode_same_stored_level(slide):
-    with open_dataset(slide, input_type="isyntax") as dataset:
+    with open_dataset(slide, input_format="isyntax") as dataset:
         assert dataset.axes == "TZYXS" and dataset.shape == (1, 1, 482, 982, 3)
         expected = _expected(1)[223:241, 231:491]
         with dataset.plane() as base, dataset.plane(native_level=1) as lower:

@@ -162,9 +162,9 @@ def rgb_output(request, tmp_path: Path, sampling: str):
             tifffile.imwrite(source, pixels, tile=(64, 64), photometric="rgb", metadata=None,
                              description="Aperio Image Library v10.0.51|MPP = 0.5048|AppMag = 20")
             if request.param == "convert":
-                convert(source, output, input_type="svs", **settings)
+                convert(source, output, input_format="svs", **settings)
             else:
-                args = ["convert", str(source), "--output", str(output), "--type", "svs",
+                args = ["convert", str(source), "--output", str(output), "--input-format", "svs",
                         "--tile-size", "64", "--pyramid-levels", "2", "--workers", "1"]
                 if sampling != "422":
                     args += ["--jpeg-subsampling", sampling]
