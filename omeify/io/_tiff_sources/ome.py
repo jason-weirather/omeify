@@ -39,7 +39,8 @@ class OMESource(TiffSource):
         super().__init__(path, series=series, cache_bytes=cache_bytes)
         self._labels = labels
         self._background_label = background_label
-        self.z, self.t = z, t
+        # Implicit singleton indices apply only to the current open session.
+        self._requested_z, self._requested_t = z, t
         self._allow_default_selection = _allow_default_selection
         self._plane_index = None
         self._plane_map = None
@@ -57,9 +58,9 @@ class OMESource(TiffSource):
         from omeify.utils.stack_geometry import read_stack_geometry
         pixels = self._plane_map.pixels
         self._stack_geometry = read_stack_geometry(pixels.getroottree().getroot(), pixels.getparent())
-        self.z = selected_index(self._axis_info("Z"), self.z, name="Z",
+        self.z = selected_index(self._axis_info("Z"), self._requested_z, name="Z",
                                 default=self._allow_default_selection)
-        self.t = selected_index(self._axis_info("T"), self.t, name="T",
+        self.t = selected_index(self._axis_info("T"), self._requested_t, name="T",
                                 default=self._allow_default_selection)
 
     def _mapped_ome_image(self, series_index: int) -> dict[str, Any]:

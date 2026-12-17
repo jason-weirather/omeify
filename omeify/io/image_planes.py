@@ -13,7 +13,9 @@ from .spec import OMEImageSpec
 
 
 @contextmanager
-def output_image(image: Image, *, level: int | None) -> Iterator[Image]:
+def output_image(
+    image: Image, *, level: int | None, preserve_roi_grid: bool = False,
+) -> Iterator[Image]:
     """Resolve the requested grid once, before wrapping it for color management.
 
     Writers operate on this grid throughout encoding, verification and reporting.
@@ -22,6 +24,16 @@ def output_image(image: Image, *, level: int | None) -> Iterator[Image]:
     with ExitStack() as stack:
         if level is not None:
             image = stack.enter_context(image.at_level(level))
+        if preserve_roi_grid:
+            # A crop resized back to the original shape can pass the XML
+            # dimension check. Inspect its mapping before RGB normalization
+            # wraps the working raster as a new observation.
+            transform = image.transform
+            if not transform.is_native or image.extent_yx != transform.native_shape_yx:
+                raise ValueError(
+                    "Preserving ROIs requires the complete native XY grid. "
+                    "Omit preserved_rois when cropping or resampling."
+                )
         yield stack.enter_context(canonical_rgb(image))
 
 

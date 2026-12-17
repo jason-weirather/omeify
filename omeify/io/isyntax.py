@@ -101,7 +101,7 @@ class IsyntaxSource(ImageSource):
     def __init__(self, path: str | Path, *, series: int = 0,
                  cache_bytes: int = DEFAULT_CACHE_BYTES) -> None:
         super().__init__()
-        self.path = Path(path)
+        self.path = Path(path).absolute()
         self.series_index = integer(series, "series")
         self._cache = ReadCache(cache_bytes)
         self._read_lock = RLock()

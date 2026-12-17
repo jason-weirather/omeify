@@ -33,7 +33,9 @@ class TiffSource(ImageSource):
     def __init__(self, path: str | Path, *, series: int = 0,
                  cache_bytes: int = DEFAULT_CACHE_BYTES) -> None:
         super().__init__()
-        self.path = Path(path)
+        # Bind the reader and its writer exclusion to the same location even
+        # if a notebook changes directory. Keep symlink spellings for manifests.
+        self.path = Path(path).absolute()
         self.series_index = integer(series, "series")
         self._tiff: tifffile.TiffFile | None = None
         self._series: tifffile.TiffPageSeries | None = None

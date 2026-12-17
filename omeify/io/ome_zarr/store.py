@@ -20,7 +20,8 @@ def is_remote(path: str | Path) -> bool:
 
 def location(path: str | Path) -> str | Path:
     if not is_remote(path):
-        return Path(path)
+        # Lazy chunk reads and output protection must refer to the same store.
+        return Path(path).absolute()
     parsed = urlsplit(str(path))
     if parsed.scheme not in {"https", "http", "s3"}:
         raise ValueError("Remote OME-Zarr input supports HTTP(S) and S3 store roots only")

@@ -49,6 +49,19 @@ different semantics from a categorical label mask. The NDPI and
 [iSyntax](isyntax.md) inspectors list associated images separately from
 the images available for reading.
 
+A viewer that only needs a series menu can query the open session directly.
+
+```python
+with omeify.open_dataset(path, series=0) as dataset:
+    for i, name in enumerate(dataset.series_names):
+        print(i, name or f"Series {i}", i == dataset.series_index)
+```
+
+These names follow source ordinals, including unnamed or unsupported entries.
+They stay attached to dataset selections and metadata views. Listing them
+does not open other series or validate their pixels. A standalone array
+has one unnamed series. Use `describe_source` for full discovery.
+
 ### Read a region
 
 ```python
@@ -167,7 +180,15 @@ without a file format has `input_format=None`. Use `omeify.INPUT_SELECTIONS`
 for application menus. To record a reproducible selection, keep the format,
 path, group if applicable, series, explicit Z/T indices and any interpretation
 or naming options. Include all `backing_paths` in local file identity checks,
-especially for NDPIS.
+especially for NDPIS. Built-in readers anchor local paths to the working
+directory at construction so a later directory change cannot redirect a lazy
+read or invalidate source protection. Discovery reports include absolute
+local paths. Review these before sharing the report.
+
+Format detection runs at construction. If a file is replaced, construct a
+new reader to repeat discovery. Leave open files and stores unchanged for
+the lifetime of a session. Reopening uses the original Z/T request, including
+the requirement to choose an index on a non-singleton axis.
 
 * Header signatures identify CZI, Philips iSyntax and TIFF. Supported store
   roots use the OME-Zarr reader. Only OME-Zarr supports remote input. The
@@ -374,10 +395,12 @@ with open_image("input.ome.tif") as image:
 # image, selected, and dapi cannot perform further reads outside their lifetimes.
 ```
 
-`from_channels()` can also assemble scalar channels from different open images.
-It verifies matching dtype, selected-level spatial shape, and calibration (with
-unit conversion). It does not prove that two samples are registered. Registration
-and biological correspondence remain the caller's responsibility.
+`from_channels()` assembles scalar intensity channels. It rejects RGB and
+categorical labels. It checks dtype, selected-level shape, origin and
+calibration, and rejects conflicting grids on sibling views of one image.
+For independent images the caller must verify registration and biological
+correspondence. Each new channel gets a unique local ID. Its `source_id`
+retains the original declared ID, or `None` when unknown, across reordering.
 
 The result has one `CYX` level, even for one selected channel. By default,
 assembly uses each image's current grid. Select `level=N` when constructing it

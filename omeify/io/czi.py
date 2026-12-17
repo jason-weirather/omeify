@@ -291,9 +291,10 @@ class CziSource(ImageSource):
         super().__init__()
         if "://" in str(path):
             raise ValueError("CZI input requires a local self-contained file")
-        self.path = Path(path)
+        self.path = Path(path).absolute()
         self.series_index = integer(series, "series")
-        self.z, self.t = z, t
+        # Implicit singleton indices apply only to the current open session.
+        self._requested_z, self._requested_t = z, t
         self._allow_default_selection = _allow_default_selection
         self._block_cache = ReadCache(cache_bytes)
         self._read_lock = RLock()
@@ -359,10 +360,10 @@ class CziSource(ImageSource):
         self._scales, self._time_increment = _calibration(self._czi.xml_element)
         self._sizes = {n: base.bounds[n][1] - base.bounds[n][0] for n in _PLANE_AXES}
         self.z = selected_index(
-            self._axis_info("Z"), self.z, name="Z", default=self._allow_default_selection
+            self._axis_info("Z"), self._requested_z, name="Z", default=self._allow_default_selection
         )
         self.t = selected_index(
-            self._axis_info("T"), self.t, name="T", default=self._allow_default_selection
+            self._axis_info("T"), self._requested_t, name="T", default=self._allow_default_selection
         )
         rgb = base.entries[0].pixel_type.samples == 3
         axes = "YXS" if rgb else "CYX" if "C" in base.entries[0].dims else "YX"

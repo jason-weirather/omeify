@@ -115,6 +115,36 @@ class MetadataSource(BorrowedSource):
 class ChannelSource(BorrowedSource):
     """Assemble a single CYX resolution from scalar channel views."""
 
+    @staticmethod
+    def _descriptions(channels: tuple[Channel, ...], level: int | None) -> list[ImageLevel]:
+        """Check grids relative to a shared observation, even without a stage origin."""
+        from ._spatial_views import plan_for
+
+        grids = {}
+        descriptions = []
+        for image in dict.fromkeys(c._image for c in channels):
+            plan = plan_for(image)
+            if level is not None:
+                plan = plan.at_level(level)
+            descriptions.append(plan.raster)
+            # Metadata-only overrides do not change the pixel coordinate system.
+            root = plan.root._source
+            while isinstance(root, MetadataSource):
+                root = root._image._source
+            transform = plan.transform
+            if transform.scale_yx is not None and transform.offset_yx is not None:
+                key = (id(root), 0)
+                grid = (transform.scale_yx, transform.offset_yx, plan.extent)
+            else:
+                # A stored grid can still be compared with itself when its
+                # alignment with the original raster is unknown.
+                key = (id(root), plan.source_level)
+                grid = (plan.sampling.scale, plan.sampling.offset, plan.extent)
+            if key in grids and not np.allclose(grids[key], grid, rtol=1e-12, atol=1e-12):
+                raise ValueError("Channel views of the same image must share a spatial grid")
+            grids[key] = grid
+        return descriptions
+
     def __init__(
         self, channels: Sequence[Channel], *, level: int | None,
         channel_names: Sequence[str] | None, pixel_size: PixelSize | None,
@@ -124,9 +154,11 @@ class ChannelSource(BorrowedSource):
             raise TypeError("channels must be a nonempty sequence of Channel objects")
         for channel in selected:
             channel._ensure()
+            if channel._image.image_type == "label":
+                raise ValueError("Categorical labels cannot be assembled as intensity channels")
             if channel.samples_per_pixel != 1:
                 raise ValueError("Channel assembly requires scalar channels, not interleaved RGB")
-        descriptions = [c._image._descriptor(level) for c in selected]
+        descriptions = self._descriptions(selected, level)
         shape = descriptions[0].spatial_shape
         dtype = selected[0].dtype
         if any(d.spatial_shape != shape for d in descriptions):
@@ -150,7 +182,7 @@ class ChannelSource(BorrowedSource):
             pixel_size=pixel_size,
             levels=(ImageLevel(0, "CYX", (len(selected), *shape), pixel_size, origin_yx=origin),),
             # New assembled channels get unique IDs; origins remain separate provenance.
-            channel_source_ids=tuple(c.id for c in selected),
+            channel_source_ids=tuple(c.source_id for c in selected),
             channel_metadata=tuple(c.source_metadata for c in selected),
             unrepresented_geometry=any(c._image._metadata.unrepresented_geometry for c in selected),
         )

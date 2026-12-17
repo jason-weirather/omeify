@@ -55,6 +55,8 @@ def open_image(
         image_type=image_type, channel_name_field=channel_name_field,
         intrinsic_only=intrinsic_only, storage_options=storage_options, cache_bytes=cache_bytes,
     )
+    if resolved == "tiff" and input_format == "auto":
+        reader._file_source._auto_detected = True
     reader._required_image_type = require_image_type
     return reader
 

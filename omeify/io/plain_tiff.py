@@ -42,8 +42,19 @@ def _declared_series(tiff: tifffile.TiffFile) -> list[tifffile.TiffPageSeries] |
 
 class _PlainTiffSource(TiffSource):
     _input_format = "tiff"
+    _auto_detected = False
 
     def _load_file(self, tiff: tifffile.TiffFile) -> None:
+        if self._auto_detected:
+            # A plain reader can otherwise silently flatten an OME or vendor
+            # replacement into independent pages. Check the actual open handle.
+            from .resolution import _tiff_format
+
+            detected = _tiff_format(tiff)
+            if detected != "tiff":
+                raise ValueError(
+                    f"Input format changed from tiff to {detected}. Construct a new reader."
+                )
         declared = _declared_series(tiff)
         if declared is None:
             self._names = (None,) * len(tiff.pages)

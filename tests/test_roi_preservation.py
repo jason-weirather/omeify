@@ -7,7 +7,7 @@ import tifffile
 from click.testing import CliRunner
 from lxml import etree
 
-from omeify import TiffInspector, convert, mutate
+from omeify import OMETiffWriter, TiffInspector, convert, mutate, open_image
 from omeify.cli import main
 from omeify.io.pixel_size import PixelSize
 from omeify.io.spec import OMEImageSpec
@@ -159,6 +159,35 @@ def test_real_convert_and_mutate_default_drop_opt_in_keeps_rois(tmp_path):
                 root = etree.fromstring(tiff.ome_metadata.encode())
                 assert len(root.findall(f'{{{NS}}}ROI')) == (2 if preserve else 0)
                 assert len(root.findall(f'.//{{{NS}}}ROIRef')) == (2 if preserve else 0)
+
+
+@pytest.mark.parametrize("rgb", [False, True])
+def test_writer_checks_roi_grid_before_normalizing_pixels(tmp_path, rgb):
+    source = tmp_path / "source.ome.tif"
+    if rgb:
+        xml = (_xml().replace('Type="float"', 'Type="uint8"')
+               .replace('SizeC="1"', 'SizeC="3"')
+               .replace('SamplesPerPixel="1"', 'SamplesPerPixel="3"'))
+        tifffile.imwrite(source, np.zeros((16, 16, 3), np.uint8),
+                         description=xml.encode(), photometric="rgb", metadata=None)
+    else:
+        _input(source)
+    rois = load_preserved_rois(source)
+    target = tmp_path / "result.ome.tif"
+    writer = OMETiffWriter(target, tile_size=16, pyramid_levels=0, compression="Uncompressed")
+    with (
+        open_image(source) as image,
+        image.crop(8, 16, 8, 16) as corner,
+        corner.resample(spatial_shape=image.spatial_shape) as resized,
+        image.resample(scale=0.5) as preview,
+    ):
+        # The original ROI at (1, 2) lies entirely outside the selected corner.
+        assert resized.spatial_shape == image.spatial_shape
+        with pytest.raises(ValueError, match="complete native XY grid"):
+            writer.write(resized, preserved_rois=rois)
+        assert not target.exists()
+        writer.write(preview, level=0, preserved_rois=rois)
+    verify_preserved_rois(target, rois)
 
 
 def test_real_stack_convert_and_mutate_keep_roi_plane_coordinates(tmp_path):

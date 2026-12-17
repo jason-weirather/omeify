@@ -104,7 +104,7 @@ def describe_source(
             image_type=image_type, channel_name_field=channel_name_field,
             intrinsic_only=intrinsic_only, storage_options=storage_options,
         ) as dataset:
-            names = dataset._source.series_names()
+            names = dataset.series_names
             z, t = dataset.axis_info("Z"), dataset.axis_info("T")
             # Plane zero supplies XY geometry without selecting pixels for the caller.
             with dataset.plane(z=0 if z else None, t=0 if t else None) as plane:

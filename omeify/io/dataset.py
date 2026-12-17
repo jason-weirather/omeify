@@ -225,6 +225,23 @@ class ImageDataset:
         return getattr(self._storage_source(), "_input_format", None)
 
     @property
+    def series_index(self) -> int:
+        """Zero-based ordinal of the open series in its source collection."""
+        self._ensure_open()
+        return getattr(self._storage_source(), "series_index", 0)
+
+    @property
+    def series_names(self) -> tuple[str | None, ...]:
+        """Advertised series in source order, including unnamed or unvalidated entries.
+
+        Uses the current session. Standalone arrays have one unnamed series.
+        Use describe_source() to validate other series before opening them.
+        """
+        self._ensure_open()
+        names = getattr(self._storage_source(), "series_names", None)
+        return (None,) if names is None else tuple(names() if callable(names) else names)
+
+    @property
     def native_axes(self):
         """Original source storage order, not normalized block order.
 
@@ -614,6 +631,7 @@ def open_dataset(
     from .source_reader import source_reader
 
     series = integer(series, "series")
+    automatic = input_format == "auto"
     input_format = resolve_input_format(path, input_format=input_format)
     if channel_name_field is not None and input_format != "qptiff":
         raise ValueError("channel_name_field is only valid for qptiff input")
@@ -654,6 +672,8 @@ def open_dataset(
             storage_options=storage_options, cache_bytes=cache_bytes,
             z=0 if input_format in {"ndpi", "ndpis"} else None,
         )
+        if input_format == "tiff" and automatic:
+            reader._file_source._auto_detected = True
         source = TiffDatasetSource(reader._file_source)
     return ImageDataset(source, require_image_type=require_image_type)
 

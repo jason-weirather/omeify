@@ -106,6 +106,40 @@ a reduced level reports a slightly rounded spacing. The source descriptors
 remain available in `image.levels`. A known offset also allows Omeify to carry
 a declared native pixel-center origin to that working grid.
 
+### Adapting an open image in another library
+
+Treat the supplied image as the working raster. Take dimensions, calibration
+and reads from the same grid. A 640 × 1024 image sampled at 0.25 µm becomes
+320 × 512 at 0.5 µm after a half-scale resample. Its `levels[0]` still
+describes the original 640 × 1024 raster. Combining those dimensions with
+the new calibration would double both physical lengths.
+
+```python
+def first_tile(image):
+    height, width = image.spatial_shape
+    bounds = (0, min(height, 256), 0, min(width, 256))
+    pixels = image.read_region(*bounds)
+    return pixels, image.pixel_size, image.transform
+```
+
+If the caller requests a stored level, enter `with image.at_level(n) as grid`
+and pass `grid` to the same code. This also checks that the cropped field
+aligns with the requested level. For an adapter that needs to outlive an
+individual call, `image.with_metadata()` borrows the current view and pins
+the parent session. Keep the parent open until all its consumers finish.
+
+For a native-only operation, check both `image.transform.is_native` and
+`image.extent_yx == image.transform.native_shape_yx`. A top-left crop can
+retain identity coordinates while covering only part of the image. The
+OME-TIFF writer requires the complete native grid to copy existing ROIs.
+It cannot verify that independently supplied annotations belong to the
+same sample. Transform annotations explicitly when their grid changes.
+
+If a sampler already interpolates native windows, keep its current sampling
+policy during the reader migration. Switching to a stored pyramid or changing
+filters can change model inputs even at exactly the same physical spacing.
+Test the pixels and their native bounds before adopting a new sampling policy.
+
 ### Resampling
 
 Supply exactly one positive target to `image.resample()`.

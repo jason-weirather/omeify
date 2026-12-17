@@ -91,11 +91,14 @@ class OMETiffWriter:
         """Write the working grid of an open Image, tile by tile.
 
         Supply level=N to select a stored grid within the current footprint.
+        Preserved ROIs must belong to this image and require the complete
+        native XY grid. The writer does not remap annotations.
 
         Metadata belongs to the image. Storage settings belong to this writer.
         Pyramids are rebuilt from the selected level; source arrays are not mutated.
         """
-        with output_image(image, level=level) as normalized:
+        preserve_grid = preserved_rois is not None and preserved_rois.count > 0
+        with output_image(image, level=level, preserve_roi_grid=preserve_grid) as normalized:
             return self._write_normalized(normalized, preserved_rois=preserved_rois)
 
     def write_dataset(self, dataset, *, preserved_rois=None) -> dict[str, object]:

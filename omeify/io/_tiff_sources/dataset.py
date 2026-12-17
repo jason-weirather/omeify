@@ -64,6 +64,10 @@ class TiffDatasetSource(DatasetSourceBase):
         """The physical storage layout of one TIFF observation."""
         return self._source.native_levels
 
+    @property
+    def series_index(self) -> int:
+        return self._source.series_index
+
     def series_names(self) -> tuple[str | None, ...]:
         return self._source.series_names()
 

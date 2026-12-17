@@ -135,3 +135,44 @@ def test_three_zarr_channels_need_an_explicit_rgb_interpretation(tmp_path):
     assert (description.input_format, description.image_type) == ("ome_zarr", "rgb")
     with omeify.open_image(path, **requested) as image:
         np.testing.assert_array_equal(image.asarray(), np.moveaxis(pixels, 0, -1))
+
+
+@pytest.mark.parametrize("opener", [omeify.open_image, omeify.open_dataset])
+def test_auto_plain_reader_rejects_replacement_with_ome(tmp_path, opener):
+    path = tmp_path / "image.tif"
+    tifffile.imwrite(path, np.zeros((16, 24), np.uint16), metadata=None)
+    reader = opener(path)
+    with reader:
+        assert reader.input_format == "tiff"
+
+    _write(path, "CYX")
+    with pytest.raises(ValueError, match="Input format changed"), reader:
+        pass
+    assert not reader.is_open
+    with opener(path) as new:
+        assert new.input_format == "ome_tiff"
+        assert len(new.channel_names) == 3
+    with opener(path, input_format="tiff") as explicit:
+        assert explicit.input_format == "tiff"
+
+
+@pytest.mark.parametrize("ome", [True, False])
+def test_dataset_series_menu_preserves_source_ordinals(tmp_path, metadata_only, ome):
+    path = tmp_path / "images.tif"
+    with tifffile.TiffWriter(path, ome=ome) as writer:
+        for i, name in enumerate(("Overview", "Detail")):
+            writer.write(np.zeros((16 + i, 24), np.uint16), photometric="minisblack",
+                         metadata={"Name": name, "axes": "YX"} if ome else None)
+    dataset = omeify.open_dataset(path, series=1)
+    with dataset, dataset.select(bounds=(0, 8, 0, 8)) as roi, roi.with_metadata() as view:
+        for session in (dataset, roi, view):
+            assert session.series_index == 1
+            assert session.series_names == (("Overview", "Detail") if ome else (None, None))
+    with pytest.raises(RuntimeError):
+        _ = dataset.series_names
+
+
+def test_array_dataset_is_one_unnamed_series():
+    with omeify.ImageDataset.from_array(np.zeros((8, 8), np.uint16), axes="YX") as dataset:
+        assert dataset.series_names == (None,)
+        assert dataset.series_index == 0
