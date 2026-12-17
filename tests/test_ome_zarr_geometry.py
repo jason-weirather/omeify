@@ -1,19 +1,13 @@
 """Coordinate and metadata contracts shared by native TIFF and Zarr I/O."""
 from __future__ import annotations
 
-import copy
 from dataclasses import replace
 
 import numpy as np
 import pytest
-from lxml import etree
 
-from omeify import ImageLevel, ImageMetadata, MultichannelImage, PixelSize
-from omeify.io.ome_zarr.metadata import ArrayInfo, parse_image, relative_path, profile_errors
-from omeify.io.ome_zarr.writer import output_levels
-from omeify.io.spec import OMEImageSpec
-from omeify.utils.generate_ome_xml import generate_ome_xml
-from omeify.utils.ome_geometry import read_geometry, calibrated_levels
+from omeify import MultichannelImage, PixelSize
+from omeify.io.ome_zarr.metadata import ArrayInfo, parse_image, relative_path
 from zarr_fixture import attributes
 
 
@@ -71,27 +65,6 @@ def test_bad_metadata_is_rejected(fault):
     else:info[1]=replace(info[1],dimension_names=("y","x","c"))
     with pytest.raises((ValueError,NotImplementedError)):
         parse_image(attrs,3,info)
-
-
-@pytest.mark.parametrize("method",["mean","nearest"])
-def test_tiff_annotation_records_same_geometry_without_claiming_stage_position(method):
-    base=ImageLevel(0,"CYX",(2,33,47),PixelSize(.5,.6,"µm"),origin_yx=(12.0,-3.0))
-    metadata=ImageMetadata("CYX",base.shape,np.dtype("uint16"),levels=(base,),pixel_size=base.pixel_size)
-    data=np.zeros(base.shape,dtype="uint16")
-    with MultichannelImage.from_array(data,axes="CYX",pixel_size=base.pixel_size,levels=(base,)) as im:
-        levels=output_levels(im,level=0,tile_size=16,pyramid_levels=None,method=method)
-    spec=OMEImageSpec.from_shape(image_type="multichannel",axes="CYX",shape=base.shape,
-                                 dtype="uint16",channel_names=("a","b"),pixel_size=base.pixel_size,
-                                 origin_yx=base.origin_yx)
-    spec=replace(spec,pyramid_method=method)
-    xml=generate_ome_xml(spec,level_shapes=[l.shape for l in levels])["xml_string"]
-    root=etree.fromstring(xml.encode())
-    image=root.find("{*}Image")
-    record=read_geometry(root,image)
-    assert record["origin_yx_um"]==[12,-3]
-    assert "PositionX" not in xml and "PositionY" not in xml
-    original=tuple(replace(l,origin_yx=None,offset_yx=(0,0)) for l in levels)
-    assert calibrated_levels(original,record)==levels
 
 
 def test_metadata_origin_overrides_validate_before_arithmetic():

@@ -1,7 +1,5 @@
-"""The relative phase of an OME-TIFF pyramid does not require an absolute origin."""
+"""Label sampling stays correct without private TIFF metadata."""
 from __future__ import annotations
-
-import json
 
 import numpy as np
 import pytest
@@ -19,7 +17,6 @@ from omeify import (
     concat,
     open_image,
 )
-from omeify.utils.ome_geometry import read_geometry
 
 SIZE = PixelSize(0.5, 0.6, "µm")
 
@@ -35,23 +32,24 @@ def test_nearest_phase_preserves_stored_grid_and_native_label_sampling(tmp_path,
     ):
         OMETiffWriter(path, tile_size=16, pyramid_levels=2).write(image)
     with open_image(path, image_type="label") as reader:
-        assert reader.origin_yx == origin
+        assert reader.origin_yx is None
         for level, step in enumerate((1, 2, 4)):
-            offset = ((1 - step) / 2,) * 2
-            assert reader.levels[level].offset_yx == pytest.approx(offset)
+            offset = None if level else (0., 0.)
+            assert reader.levels[level].offset_yx == offset
             with reader.at_level(level) as stored:
-                assert stored.origin_yx == origin
-                assert stored.transform.offset_yx == pytest.approx(offset)
+                assert stored.origin_yx is None
+                assert stored.transform.offset_yx == offset
                 np.testing.assert_array_equal(stored.asarray(), ids[::step, ::step])
             with (
                 reader.resample(scale=1 / step) as automatic,
                 reader.resample(scale=1 / step, source_level=0) as native,
             ):
+                assert automatic.source_level == 0
                 np.testing.assert_array_equal(automatic.asarray(), native.asarray())
                 assert automatic.asarray()[0, 0] == ids[step // 2, step // 2]
 
 
-def test_independent_sampling_methods_survive_multiseries_and_concat(tmp_path):
+def test_concat_uses_conservative_reductions_for_potential_label_ids(tmp_path):
     source, target = tmp_path / "in.ome.tif", tmp_path / "out.ome.tif"
     data = np.arange(32 * 32, dtype=np.uint16).reshape(32, 32)
     with MultichannelImage.from_array(data, axes="YX", pixel_size=SIZE) as intensity:
@@ -61,31 +59,41 @@ def test_independent_sampling_methods_survive_multiseries_and_concat(tmp_path):
         ])
     concat([ConcatSeries(source, 1), ConcatSeries(source, 0)], target,
            tile_size=16, pyramid_levels=1)
-    for path, nearest in ((source, 1), (target, 0)):
+    for path in (source, target):
+        with tifffile.TiffFile(path) as tiff:
+            root = etree.fromstring(tiff.ome_metadata.encode("utf-8"))
+            assert {a.get("Namespace") for a in root.findall(".//{*}MapAnnotation")} == {
+                "openmicroscopy.org/PyramidResolution"
+            }
         for index in (0, 1):
             with open_image(path, series=index) as image:
                 assert image.origin_yx is None and image.levels[1].origin_yx is None
-                offset = -0.5 if index == nearest else 0.
-                assert image.levels[1].offset_yx == pytest.approx((offset, offset))
-                if index == nearest:
+                np.testing.assert_array_equal(image.asarray(), data)
+                if path == target or index == 1:
                     np.testing.assert_array_equal(image.asarray(level=1), data[::2, ::2])
                 else:
-                    with image.resample(scale=0.5) as reduced:
-                        assert reduced.source_level == 1
+                    assert image.asarray(level=1)[0, 0] != data[0, 0]
 
 
-def test_sampling_record_is_strict_and_does_not_create_an_origin(tmp_path):
+@pytest.mark.parametrize("levels", [0, 1])
+@pytest.mark.parametrize("located", [False, True])
+def test_default_headers_are_independent_of_view_history(tmp_path, levels, located):
     path = tmp_path / "labels.ome.tif"
-    with LabelImage.from_array(np.ones((32, 32), np.uint8), pixel_size=SIZE) as image:
-        OMETiffWriter(path, tile_size=16, pyramid_levels=1).write(image)
+    with (
+        LabelImage.from_array(np.ones((64, 64), np.uint8), pixel_size=SIZE) as raw,
+        raw.with_metadata(origin_yx=(15., 24.) if located else None) as source,
+        source.crop(2, 34, 6, 38) as image,
+    ):
+        OMETiffWriter(path, tile_size=16, pyramid_levels=levels).write(image)
     with tifffile.TiffFile(path) as tiff:
         root = etree.fromstring(tiff.ome_metadata.encode("utf-8"))
-    image = root.find("{*}Image")
-    record = read_geometry(root, image)
-    assert record == {"schema": "omeify.sampling/1", "pyramid_method": "nearest"}
-    entry = root.find(".//{*}MapAnnotation/{*}Value/{*}M[@K='geometry']")
-    for invalid in (record | {"origin_yx_um": [0, 0]}, record | {"pyramid_method": "other"},
-                    record | {"schema": "omeify.geometry/1", "origin_yx_um": [0, 0]}):
-        entry.text = json.dumps(invalid)
-        with pytest.raises(ValueError):
-            read_geometry(root, image)
+        annotations = root.findall("{*}StructuredAnnotations/*")
+        assert [a.get("Namespace") for a in annotations] == (
+            ["openmicroscopy.org/PyramidResolution"] if levels else []
+        )
+        assert not root.xpath("//*[@PositionX or @PositionY or @PositionZ]")
+        assert root.find("{*}Image").get("Name") is None
+    with open_image(path, image_type="label") as reopened:
+        assert reopened.origin_yx is None and reopened.transform.is_native
+        assert reopened.spatial_shape == (32, 32)
+        assert reopened.pixel_size == SIZE

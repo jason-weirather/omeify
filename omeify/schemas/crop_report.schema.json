@@ -35,6 +35,18 @@
       "type": "string",
       "minLength": 1
     },
+    "coordinate_system": {
+      "const": "level0_pixels"
+    },
+    "source_size": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
     "source_series": {
       "type": "integer",
       "minimum": 0

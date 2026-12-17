@@ -38,6 +38,7 @@ def test_stack_encoder_without_omexsd_substitute(tmp_path,kind,dtype):
         item=prepare_image(source,source.spec,name=None,downsample=writer._downsample,
             compression_name=writer._settings.compression_name,settings=writer._settings,lossy_policy='rgb-only')
         xml=generate_ome_xml(item.spec,item.level_shapes)['xml_string']
+        assert "omeify/ns/" not in xml
         minimum=validate_miti_ome_tiff_header(xml)
         assert minimum.is_valid,minimum.errors
         result=WriterEngine(writer._settings).write((item,),xml,verify=lambda p:
@@ -47,8 +48,9 @@ def test_stack_encoder_without_omexsd_substitute(tmp_path,kind,dtype):
     with tifffile.TiffFile(path) as independent:
         np.testing.assert_array_equal(independent.series[0].asarray(),a)
     with open_dataset(path,input_format='ome_tiff',image_type='label' if kind=='label' else None) as back:
-        assert back.axis_info('T').origin==8
-        assert back.axis_info('Z').origin==10
+        assert back.axis_info("T").origin is None
+        assert back.axis_info("Z").origin is None
+        assert back.axis_info("T").scale == 4
         assert back.axis_info('Z').scale==2
         for t in range(2):
             for z in range(4):

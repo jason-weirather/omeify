@@ -4,7 +4,6 @@ All fixtures are tiny synthetic TIFFs and use real encoders/readers and schemas.
 """
 from __future__ import annotations
 
-import json
 
 import numpy as np
 import pytest
@@ -129,16 +128,8 @@ def test_selected_tiff_plane_is_recorded_in_all_operation_reports(tmp_path):
     assert (cropped["source_group"], cropped["source_z"], cropped["source_t"]) == (None, 2, 1)
     with tifffile.TiffFile(output) as tiff:
         root = etree.fromstring(tiff.ome_metadata.encode("utf-8"))
-    embedded = []
-    for node in root.findall(f".//{{{OME}}}MapAnnotation/{{{OME}}}Value/{{{OME}}}M"):
-        if node.get("K") == "json" and node.text:
-            value = json.loads(node.text)
-            if str(value.get("schema", "")).startswith("omeify.crop_provenance/"):
-                embedded.append(value)
-    assert len(embedded) == 1
-    assert (embedded[0]["source_group"], embedded[0]["source_z"],
-            embedded[0]["source_t"]) == (None, 2, 1)
-    validate_report(embedded[0], "crop_provenance.schema.json")
+    assert not root.findall(f".//{{{OME}}}M[@K='json']")
+    assert cropped["outputs"][0]["write_report"]["provenance"] is None
 
 
 def test_edge_tile_cache_retains_compact_pixel_array(tmp_path):

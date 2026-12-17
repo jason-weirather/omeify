@@ -1,6 +1,8 @@
 """Dataset and 2D readers agree on logical TIFF observations."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 import tifffile
@@ -131,9 +133,12 @@ def test_dataset_writer_roundtrip_honors_only_measured_sampling(tmp_path, stack)
     source = _focal(path, values) if stack else write_ndpi(path, values[0])
     with open_dataset(source) as ds:
         z_axis = ds.axis_info("Z")
-        OMETiffWriter(dest, tile_size=16, pyramid_levels=0, compression="Deflate").write_dataset(ds)
+        writer = OMETiffWriter(dest, tile_size=16, pyramid_levels=0, compression="Deflate")
+        report = writer.write_dataset(ds)
+        assert report["image"]["z_origin_um"] is None
+        assert report["image"]["time_origin_s"] is None
     with open_dataset(dest) as output:
-        assert output.axis_info("Z") == z_axis
+        assert output.axis_info("Z") == replace(z_axis, origin=None)
         np.testing.assert_array_equal(
             output.read_block(0, 24, 0, 48, z=slice(None))[0],
             values[[1, 2, 0]] if stack else values[:1],

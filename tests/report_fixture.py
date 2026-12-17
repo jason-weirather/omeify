@@ -16,7 +16,7 @@ from omeify.utils.generate_ome_xml import OMEIFY_PROVENANCE_NAMESPACE
 
 
 def multi_report_fixture(
-    path: Path, entries: Sequence[OMEImageSeries], provenance: dict[str, Any],
+    path: Path, entries: Sequence[OMEImageSeries], provenance: dict[str, Any] | None,
 ) -> dict[str, Any]:
     series = []
     for index, entry in enumerate(entries):
@@ -44,12 +44,13 @@ def multi_report_fixture(
     verification = dict.fromkeys((
         "ome_tiff_recognized", "bigtiff", "software_tag_matches", "image_count_matches",
         "series_names_match", "metadata_matches_specs", "tiff_data_mapping_matches",
-        "pyramid_annotations_linked", "provenance_annotation_linked", "series_layouts_match",
+        "pyramid_annotations_linked", "series_layouts_match",
         "top_level_ifd_count_matches", "storage_matches_requested", "output_pixels_decodable",
         "base_pixel_values_checked", "base_pixel_values_match", "ome_physical_sizes_match_specs",
         "tiff_calibration_matches_specs", "pyramid_calibration_matches_specs",
     ), True)
     verification.update({
+        "provenance_annotation_linked": None if provenance is None else True,
         "output_byte_order": "little", "series_checked": len(series), "planes_checked": planes,
         "points_per_plane": 1, "calibration_ifds_checked": planes,
         "calibration_relative_tolerance": 1e-5,
@@ -76,8 +77,10 @@ def multi_report_fixture(
                         "type_description": "Multi-series pyramidal OME-TIFF",
                         "series_count": len(series), "top_level_ifd_count": planes,
                         "byte_order": "little", "lossless_compression": True},
-        "series": series, "provenance": {"namespace": OMEIFY_PROVENANCE_NAMESPACE,
-                                         "value": provenance},
+        "series": series,
+        "provenance": None if provenance is None else {
+            "namespace": OMEIFY_PROVENANCE_NAMESPACE, "value": provenance,
+        },
         "verification": verification,
         "options": {"metadata_minimization": True, "compression": "Uncompressed",
                     "jpeg_quality": 90, "jpeg_subsampling": "422", "tile_size": 16,

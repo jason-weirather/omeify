@@ -9,8 +9,6 @@ from typing import Any
 
 import numpy as np
 import tifffile
-from lxml import etree
-from omeify.utils.ome_geometry import calibrated_levels, read_geometry
 
 from ..image_metadata import ImageLevel, ImageMetadata
 from ..dataset_metadata import (
@@ -37,7 +35,6 @@ class OMESource(TiffSource):
         cache_bytes=DEFAULT_CACHE_BYTES, _allow_default_selection=False,
     ) -> None:
         super().__init__(path, series=series, cache_bytes=cache_bytes)
-        self.pyramid_method: str | None = None
         self._labels = labels
         self._background_label = background_label
         # Implicit singleton indices apply only to the current open session.
@@ -56,9 +53,6 @@ class OMESource(TiffSource):
         self._series = tiff.series[self.series_index]
         self._plane_index = OMEPlaneIndex(tiff)
         self._plane_map = self._plane_index.map_series(self.series_index)
-        from omeify.utils.stack_geometry import read_stack_geometry
-        pixels = self._plane_map.pixels
-        self._stack_geometry = read_stack_geometry(pixels.getroottree().getroot(), pixels.getparent())
         self.z = selected_index(self._axis_info("Z"), self._requested_z, name="Z",
                                 default=self._allow_default_selection)
         self.t = selected_index(self._axis_info("T"), self._requested_t, name="T",
@@ -237,30 +231,24 @@ class OMESource(TiffSource):
             records.append(summary)
         pixel_size = self._pixel_size()
         levels = self._levels(axes, count, pixel_size)
-        # Match via the established local TiffData mapping, never series ordinal.
-        summary = self._ome_image_summary()
-        parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
-        root = etree.fromstring(self._tiff.ome_metadata.encode("utf-8") if isinstance(self._tiff.ome_metadata, str) else self._tiff.ome_metadata, parser)
-        images = root.findall(f"{{{etree.QName(root).namespace}}}Image")
-        geometry = read_geometry(root, images[summary["index"]])
-        # A linked Omeify geometry record is authoritative. Do not use a structural
-        # fallback to paper over broken calibration in a self-described image.
+        root = self._plane_map.pixels.getroottree().getroot()
         recovered_issues = ()
-        if geometry is None:
-            if self._pyramid_issues and is_bioformats_creator(root.get("Creator")):
-                try:
-                    levels, recovered_issues = recover_bioformats_levels(self, levels[0], count)
-                except (ValueError, TypeError, IndexError, OverflowError) as error:
-                    self._pyramid_issues += (PyramidIssue(
-                        "bioformats_recovery_refused", None,
-                        f"Bio-Formats compatibility recovery not established: {error}",
-                    ),)
-                else:
-                    self._pyramid_issues = ()
-            if not recovered_issues:
-                levels = self._infer_subifd_sampling(levels)
-        levels = calibrated_levels(levels, geometry)
-        self.pyramid_method = None if geometry is None else geometry["pyramid_method"]
+        if self._pyramid_issues and is_bioformats_creator(root.get("Creator")):
+            try:
+                levels, recovered_issues = recover_bioformats_levels(self, levels[0], count)
+            except (ValueError, TypeError, IndexError, OverflowError) as error:
+                self._pyramid_issues += (PyramidIssue(
+                    "bioformats_recovery_refused", None,
+                    f"Bio-Formats compatibility recovery not established: {error}",
+                ),)
+            else:
+                self._pyramid_issues = ()
+        if not recovered_issues:
+            levels = self._infer_subifd_sampling(levels)
+        if self._labels and len(levels) > 1:
+            # Spacing alone cannot identify which native IDs a reduction kept.
+            # Stored labels remain accessible on their own local grids.
+            levels = (levels[0], *(replace(level, offset_yx=None) for level in levels[1:]))
         levels = self._assess_levels(levels, recovered_issues=recovered_issues)
         profile = pages[0].iccprofile if kind == "rgb" else None
         return ImageMetadata(
@@ -300,12 +288,8 @@ class OMESource(TiffSource):
                         raise
                     LOGGER.debug("Ignoring nonphysical %s unit %r on singleton OME axis", name, unit)
                     scale, unit = None, None
-            origin = (getattr(self, "_stack_geometry", None) or {}).get(
-                "z_origin_um" if name == "Z" else "time_origin_s")
-            if origin is not None and scale is None:
-                raise ValueError("Intrinsic stack origin requires axis calibration")
             return AxisInfo(name, count, "space" if name == "Z" else "time",
-                            unit if scale is not None else None, scale, origin)
+                            unit if scale is not None else None, scale, None)
         raise ValueError("Expected Z or T")
 
     @property

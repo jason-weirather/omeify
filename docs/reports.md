@@ -47,8 +47,8 @@ OME-Zarr has its own storage and inspection records, not fabricated TIFF IFDs.
 `omeify.zarr_write/1`, `omeify.zarr_collection/1`, and `omeify.zarr_inspect/2`
 are validated by packaged schemas. The convert and mutate reports select the
 appropriate TIFF or Zarr output/verification variant. The crop report supports
-polygon geometry and source-to-output channel identities; its embedded
-provenance is version 3. RGB reconstruction has an independent, versioned
+polygon geometry and source-to-output channel identities. Zarr collections
+embed version 3 crop provenance. RGB reconstruction has an independent, versioned
 report (`omeify.extract_rgb/2`) referencing the verified single-image writer.
 `miti_header` is null for Zarr, never a false claim of TIFF-header compliance.
 Input Zarr `size_bytes` is null: discovery does not traverse an entire store to
@@ -201,14 +201,13 @@ References resolve against packaged resources, never by fetching their `$id` URL
 | `dataset_write_report.schema.json` | Explicit complete/ranged stack writer: `omeify.dataset_write/1` |
 | `dataset_operation_report.schema.json` | Explicit stack convert/mutate: `omeify.dataset_operation/2` |
 | `ome_zarr_dataset_profile.schema.json` | Canonical TCZYX NGFF 0.5 stack attributes, distinct from 2D profile |
-| `stack_geometry.schema.json` | Linked intrinsic Z/T origins: `omeify.stack_geometry/1` |
 | `write_report.schema.json` | Single image or temporary writer: `omeify.write/1` |
 | `multi_series_report.schema.json` | Named heterogeneous images, including `concat`: `omeify.multi_series/1` |
 | `conversion_report.schema.json` | Conversion: `omeify.convert/3` |
 | `mutation_report.schema.json` | Integer or float32 precision mutation: `omeify.mutate/3` |
 | `crop_report.schema.json` | Crop export, including nested writer reports: `omeify.crop/7` |
 | `rgb_extraction_report.schema.json` | RGB plane reconstruction with explicit conversion policy: `omeify.extract_rgb/2` |
-| `crop_provenance.schema.json` | Embedded crop geometry/provenance: `omeify.crop_provenance/3` |
+| `crop_provenance.schema.json` | Zarr collection and explicit crop provenance: `omeify.crop_provenance/3` |
 | `tiff_inspection.schema.json` | TIFF inspection: `schema_version="4.2"` |
 | `ndpis_inspection.schema.json` | Hamamatsu image set and member inspection: `omeify.ndpis_inspect/1` |
 | `czi_inspection.schema.json` | Metadata-only native CZI scene inspection: `omeify.czi_inspect/2` |
@@ -219,7 +218,6 @@ References resolve against packaged resources, never by fetching their `$id` URL
 | `ome_zarr_profile.schema.json` | Canonical NGFF 0.5 image attributes: `omeify.ome_zarr/1` policy |
 | `ome_zarr_collection.schema.json` | Canonical NGFF 0.5 collection-root attributes, not the writer report |
 | `ome_zarr_manifest.schema.json` | Canonical `OME/` ordered series manifest attributes |
-| `ome_geometry.schema.json` | Linked TIFF records for located images (`omeify.geometry/1`) or pyramid sampling alone (`omeify.sampling/1`) |
 | `calibration.schema.json` | Deterministic calibration comparison: version `1.0` |
 | `report_common.schema.json` | Shared definitions used by operation reports |
 | `miti_ome_tiff_header.schema.json` | The generated image-header profile, not dataset-level MITI certification |
@@ -265,7 +263,10 @@ Python's input API still accepts integer index keys with the explicit index mode
 The 0.21 cleanup introduced crop report version 3, version 4 added Zarr
 collection support and version 5 added ordered source-to-output `channel_mapping`.
 Version 6 added polygon geometry masking, fill policy and padding. Version 7
-records the input format and image type. Embedded crop provenance remains
+records the input format and image type. New TIFF crop reports also supply
+`source_size` (width, height) and `coordinate_system` (`level0_pixels`).
+For TIFF crops, use the report's `outputs[].regions` and `channel_mapping`.
+The nested writer report has null provenance. Zarr crop provenance remains
 `omeify.crop_provenance/3` to capture
 the same settings and per-ROI geometry digests. Old reports are not silently
 rewritten into current schemas.
@@ -276,10 +277,6 @@ The inventory above is the single current schema index. Operation-report schemas
 validate report structure, not the truth of a claimed pixel check. Stored-metadata
 schemas validate the image product's own controlled records:
 
-* `ome_geometry.schema.json` is used when generating and reading a linked TIFF
-  geometry annotation. Python additionally checks finite coordinates and the
-  4 KiB UTF-8 bound. Duplicate JSON keys are rejected on read; the existing
-  namespace and OME Image reference remain authoritative.
 * `ome_zarr_profile.schema.json` fixes axes to ordered `yx` or `cyx`, requires
   scale followed by optional translation of matching rank, fixes channel scale
   to one/translation to zero, and constrains image-type extensions. Python checks
@@ -380,15 +377,15 @@ formats:
 | Channel names | Only selected fields in supported source structures; names are still free text requiring review |
 | ROI/collection names, caller Software tag and explicit provenance | Deliberate retention, not automatic privacy approval; index-based filenames do not erase internal names |
 | RGB ICC profile | Used only to map source RGB pixels into sRGB; never copied into output. A pinned sRGB ICC is the only emitted profile; malformed inputs fail |
-| Physical origins and crop coordinates | Retained when needed for the explicitly selected product; not invented acquisition-stage measurements |
+| Physical origins and crop coordinates | In source views, applicable reports and NGFF transforms. TIFF starts on a local grid |
 | Inspection and operation reports | Diagnostics may include original attributes, paths and allowed free text; these are not the minimized image artifact |
 | Pixels | Preserved/transformed under the selected image operation; burned-in identifiers are not detected |
 
 RGB writer reports include `image.color_management` (or the per-series value):
 source-profile status, whether color pixels were transformed, rendering intent,
 and SHA-256 of the fixed output ICC. This excludes raw source-profile bytes or
-source ICC descriptive text. Geometry-only crop provenance is generated by
-Omeify; caller-supplied ROI names and other deliberate text remain the
+source ICC descriptive text. TIFF crop reports and Zarr collection provenance can include
+source coordinates. Caller-supplied ROI names and other deliberate text remain the
 caller's responsibility.
 
 For stack output, optional source `DeltaT` is the sole retained per-plane
@@ -407,9 +404,6 @@ unresolved metadata dependencies. The generated OME-XML in the operation report
 contains the retained ROI content and should be reviewed before sharing.
 
 `metadata_minimization=true` records application of the construction policy.
-For pyramids without a physical origin, the inspection report lists the
-supplemental sampling annotation under `extra_metadata`. Its presence leaves
-the MITI minimum-header verdict unchanged.
 
 A MITI minimum-header pass permits additional OME metadata and reports it
 separately; it is not a minimization certificate. A canonical Zarr attribute
@@ -486,7 +480,7 @@ indices in `options` for both OME-TIFF and OME-Zarr input. Where an axis is
 absent, the value is null; when an OME singleton is present, the index is zero.
 The Zarr options also keep their previously documented input `group`.
 
-Crop reports and embedded `omeify.crop_provenance/3` records additionally
+Crop reports and Zarr `omeify.crop_provenance/3` records additionally
 contain `source_group`, `source_z`, and `source_t`. `source_group` is the
 **requested** relative Zarr group path, not an inferred acquisition scene or
 registered coordinate system; it is null for TIFF and other sources. Source

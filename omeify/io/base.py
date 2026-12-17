@@ -1,6 +1,7 @@
 """One semantic image interface, independent of its pixel provider."""
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from numbers import Integral
 from pathlib import Path
@@ -115,6 +116,27 @@ class Image:
     def spatial_shape(self) -> tuple[int, int]:
         """Current working raster size in (height, width) order."""
         return self._metadata.levels[0].spatial_shape
+
+    def require_aligned(self, other: Image) -> None:
+        """Require matching working YX dimensions and physical X/Y pixel sizes.
+
+        Both images must be open and calibrated. Raise ValueError for a mismatch
+        or missing calibration. This checks local raster compatibility only.
+        Callers establish field identity and registration separately.
+        """
+        if not isinstance(other, Image):
+            raise TypeError("other must be an Image")
+        shape, other_shape = self.spatial_shape, other.spatial_shape
+        if shape != other_shape:
+            raise ValueError(f"Spatial shapes differ (Y, X): {shape} vs {other_shape}")
+        size, other_size = self.pixel_size, other.pixel_size
+        if size is None or other_size is None:
+            raise ValueError("Missing calibration. Both images require physical pixel sizes.")
+        a, b = size.converted_to("µm"), other_size.converted_to("µm")
+        if not (math.isclose(a.x, b.x, rel_tol=1e-9) and math.isclose(a.y, b.y, rel_tol=1e-9)):
+            raise ValueError(
+                f"Pixel sizes differ (X, Y) in µm: {(a.x, a.y)} vs {(b.x, b.y)}"
+            )
 
     @property
     def extent_yx(self) -> tuple[float, float]:

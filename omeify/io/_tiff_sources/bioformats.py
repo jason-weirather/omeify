@@ -75,8 +75,8 @@ def recover_bioformats_levels(
 ) -> tuple[tuple[ImageLevel, ...], tuple[PyramidIssue, ...]]:
     """Recover a quarantined hierarchy, all-or-nothing, with metadata-only checks.
 
-    Caller has validated native planes and established the writer identity and
-    absence of authoritative geometry. All C/Z/T headers must support the same
+    Caller has validated native planes and established the writer identity.
+    All C/Z/T headers must support the same
     inferred nominal grid. Return descriptors only after the entire hierarchy
     passes, with evidence of at least one actual copied calibration pair.
     """

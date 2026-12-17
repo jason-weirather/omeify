@@ -55,7 +55,7 @@ def main() -> None:
     assert "ome_zarr_profile.schema.json" in schemas
     assert "zarr_write_report.schema.json" in schemas
     assert "zarr_inspection.schema.json" in schemas
-    assert "ome_geometry.schema.json" in schemas
+    assert {"ome_geometry.schema.json", "stack_geometry.schema.json"}.isdisjoint(schemas)
     assert "ome_zarr_collection.schema.json" in schemas
     assert "ome_zarr_manifest.schema.json" in schemas
     assert not hasattr(omeify, "AkoyaComponentTiffReader")
@@ -131,12 +131,12 @@ def main() -> None:
         validate_report(report, "conversion_report.schema.json")
         with OMETiffReader(converted) as image:
             np.testing.assert_array_equal(image.asarray(), values)
-            assert image.origin_yx == (12.5, -7.0)
+            assert image.origin_yx is None
         convert(converted, root / "round-trip.ome.zarr", input_format="ome_tiff",
                 output_format="ome_zarr", tile_size=16, pyramid_levels=2)
         with OMEZarrReader(root / "round-trip.ome.zarr") as image:
             np.testing.assert_array_equal(image.asarray(), values)
-            assert image.origin_yx == (12.5, -7.0)
+            assert image.origin_yx == (0., 0.)
 
         rgb = np.full((64, 96, 3), (230, 91, 170), np.uint8)
         labels = np.arange(64 * 96, dtype=np.uint32).reshape(64, 96)

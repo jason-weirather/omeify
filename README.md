@@ -435,9 +435,11 @@ as `convert`. For a polygon, `--mask-background auto` (the default) writes white
 outside RGB/H&E and black outside scalar signals. Use `--mask-background black|white|keep`
 explicitly when needed; `--padding N` adds a colored margin, and `--pad-outside`
 allows the crop to extend beyond the scanned image (otherwise use `--clip` to trim).
-The output report and embedded provenance record source series, the selected
+The crop report records the source series, the selected
 Z/T plane, the requested Zarr group (where applicable), and the ordered source
-to output channel mapping. RGB is one indivisible logical channel, not three
+to output channel mapping. Save it with `--output-json FILE` for source
+coordinates. OME-TIFF retains ROI series names and omits the crop JSON.
+RGB is one indivisible logical channel, not three
 separate color planes. See the [cropping guide](docs/regions.md).
 
 ### Recover an RGB image from separate color channels
@@ -545,7 +547,7 @@ compression, and content can differ, but the construction is predictable.
 
 | Aspect | Omeify's output contract |
 |---|---|
-| Container | Self-contained, little-endian BigTIFF with OME 2016-06 XML. Linked annotations preserve pyramid sampling even when the physical image origin is unknown. |
+| Container | Self-contained, little-endian BigTIFF with OME 2016-06 XML. Each export establishes an independent local grid. |
 | Image layout | Grayscale (`YX`), multiplex channel stacks (`CYX`), or interleaved RGB (`YXS`). RGB is three samples within one logical channel, not three fluorescence channels. |
 | Pixel types | Scalar images support 8-, 16-, and 32-bit signed or unsigned integers and 32- or 64-bit floats. RGB requires `uint8`. |
 | Pixel values | `convert` preserves scalar dtype and intensity scale; RGB is mapped to sRGB, which can change color samples. Lossless encoding retains output values; JPEG is lossy. `mutate` makes requested numerical changes. |
@@ -614,7 +616,7 @@ MITI's published multi-Z calibration requirement or study-wide MITI compliance**
 
 | Source information | Omeify policy | Why |
 |---|---|---|
-| Pixel dtype and image geometry | Preserved by `convert`; numerical changes require explicit mutation | Defines the numeric image being interpreted. |
+| Pixel dtype and raster dimensions | Preserved by `convert` for the selected data | Defines the numeric image being interpreted. |
 | Channel names | Read from recognized source fields and optionally renamed | Retains logical channel identities without guessing biomarkers. |
 | Physical pixel size | Taken from supported calibration declarations or an explicit override | Required for quantitative spatial interpretation. |
 | RGB ICC profile | Interpreted to convert RGB pixels to sRGB, then discarded | Output carries only Omeify's fixed, audited sRGB profile, never source ICC metadata. |
@@ -623,6 +625,18 @@ MITI's published multi-Z calibration requirement or study-wide MITI compliance**
 | Biospecimen, reagent, acquisition, processing, and analysis metadata | Not inferred or manufactured | Belongs in deliberate accompanying study records. |
 
 ### What does Omeify put in OME-TIFF?
+
+This inventory is governed by the [charter amendment process](CHARTER.md#metadata-changes-require-a-charter-amendment).
+An export contains the calibrated result. Source coordinates, pyramid filters
+and processing history stay outside the default TIFF header. Use
+`image.require_aligned(other)` to check matching working YX dimensions and
+physical pixel sizes. [Spatial views](docs/spatial_views.md) retain the
+mapping back to an open source.
+
+**Migration from 0.31.2.** TIFF readers ignore older private XY, Z/T and
+sampling records. Existing pixel data and standard calibration remain readable.
+Keep the original source or a separate mapping if you need to place the output
+in its parent frame. Reopening TIFF cannot recover those translations.
 
 The generated header is checked against
 `omeify/schemas/miti_ome_tiff_header.schema.json`. The minimum includes:
@@ -645,7 +659,8 @@ The generated header is checked against
 | Empty `LightPath` | Generated without acquisition claims | Meets the supported OME channel structure without inventing instrument details. |
 | Pyramid `MapAnnotation` | Generated when reduced levels exist | Describes the rebuilt resolution hierarchy. |
 | ICC profile | A fixed sRGB profile is generated for every RGB image | Source profile data cannot pass into the output. |
-| Multi-image annotations | Added for explicit provenance or crop records | Describes intentional output context. |
+| Preserved ROI elements | Only when explicitly requested with `preserve_rois` | Retains selected source ROI geometry and links. |
+| Collection provenance | Only when a caller supplies `provenance=` to the multi-series writer | Embeds caller JSON under the existing Omeify provenance namespace. |
 
 Passing the header check establishes these minimum fields, not a privacy
 certificate. In particular, **metadata minimization is not deidentification**:

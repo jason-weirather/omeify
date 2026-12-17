@@ -238,10 +238,12 @@ def test_multi_writer_accepts_metadata_only_significant_bits_override(tmp_path: 
                                significant_bits=19),
             ])
     report = concat([ConcatSeries(source, 0)], output, pyramid_levels=1)
-    assert report["series"][0]["downsample_method"] == "nearest"
+    # The float image is independent. Its original reducer is not serialized.
+    assert report["series"][0]["downsample_method"] == "mean"
     with tifffile.TiffFile(output) as tiff:
         assert 'SignificantBits="19"' in tiff.ome_metadata
         np.testing.assert_array_equal(tiff.series[0].asarray(), pixels)
-        np.testing.assert_array_equal(tiff.series[0].levels[1].asarray(), pixels[::2, ::2])
+        expected = pixels.reshape(8, 2, 8, 2).mean(axis=(1, 3))
+        np.testing.assert_array_equal(tiff.series[0].levels[1].asarray(), expected)
     with OMETiffReader(output) as restored:
-        assert restored.origin_yx == (20.0, 40.0)
+        assert restored.origin_yx is None

@@ -42,7 +42,7 @@ def writer_spy(monkeypatch):
         def __init__(self, path, **options):
             self.path, self.options = path, options
 
-        def write(self, entries, *, provenance):
+        def write(self, entries, *, provenance=None):
             calls.append({"path": self.path, "options": self.options, "provenance": provenance,
                           "pixels": [s.image.asarray() for s in entries],
                           "names": [s.name for s in entries],
@@ -170,9 +170,9 @@ def test_grouped_exports_use_real_lazy_crops(input_file, tmp_path, writer_spy, s
         assert call["names"] == [f"{i + 1:02d} - {names[i] or 'ROI'}" for i in indices]
         assert call["sizes"] == [PixelSize(.5, .7, "µm")] * len(indices)
         assert call["options"]["compression"] is None and call["options"]["tile_size"] is None
-        assert call["provenance"]["schema"] == "omeify.crop_provenance/3"
-        assert call["provenance"]["shatter"] == shatter
-        assert call["provenance"]["regions"] == result["regions"]
+        assert call["provenance"] is None
+        assert report["source_size"] == [64, 48]
+        assert report["coordinate_system"] == "level0_pixels"
         for series, i in enumerate(indices):
             x0, y0, x1, y1 = boxes[i]
             np.testing.assert_array_equal(call["pixels"][series], pixels[:, y0:y1, x0:x1])
@@ -202,9 +202,8 @@ def test_selected_channels_are_ordered_renamed_and_audited(input_file, tmp_path,
                                     ((2, 3, 14, 19), (11, 7, 25, 20))):
         assert call["channels"] == [("CD3e", "DAPI")]
         assert call["types"] == ["multichannel"]
-        assert call["provenance"]["schema"] == "omeify.crop_provenance/3"
-        assert call["provenance"]["channel_mapping"] == mapping
-        assert output["write_report"]["provenance"]["value"]["channel_mapping"] == mapping
+        assert call["provenance"] is None
+        assert output["write_report"]["provenance"] is None
         x0, y0, x1, y1 = bounds
         np.testing.assert_array_equal(call["pixels"][0], pixels[[1, 0], y0:y1, x0:x1])
 
@@ -467,9 +466,8 @@ def test_real_selected_channel_crop_tiff_roundtrip(input_file, tmp_path):
         assert image.pixel_size == PixelSize(.5, .7, "µm")
         np.testing.assert_array_equal(image.asarray(), pixels[[1, 0], 4:21, 3:27])
         assert image.series_name == "01 - ROI"
-    assert report["outputs"][0]["write_report"]["provenance"]["value"]["channel_mapping"] == (
-        report["channel_mapping"]
-    )
+    assert report["outputs"][0]["write_report"]["provenance"] is None
+    assert report["outputs"][0]["regions"][0]["source_offset_xy"] == [3, 4]
 
 
 @pytest.mark.parametrize("output, shattered", [
@@ -554,7 +552,14 @@ def test_real_crop_collection_roundtrip(tmp_path, kind, shatter):
     for output in report["outputs"]:
         write_report = output["write_report"]
         assert write_report["ome"]["xml_is_valid"]
-        assert write_report["provenance"]["value"]["regions"] == output["regions"]
+        assert write_report["provenance"] is None
+        assert write_report["verification"]["provenance_annotation_linked"] is None
+        with tifffile.TiffFile(output["path"]) as tif:
+            xml = tif.ome_metadata
+            assert "omeify/ns/provenance/" not in xml
+            assert "omeify.crop_provenance" not in xml
+            assert "source_offset_xy" not in xml
+            assert "geometry_sha256" not in xml
         for record in output["regions"]:
             with reader(output["path"], series=record["output_series"]) as image:
                 x0, y0, x1, y1 = boxes[record["input_index"] - 1]
@@ -594,7 +599,7 @@ def test_polygon_mask_respects_holes_and_preserves_channel_selection(
     assert report["outputs"][0]["regions"][0]["mask_applied"] is True
     assert report["outputs"][0]["regions"][0]["geometry_sha256"] == parse_regions(
         collection(feature))[0].geometry_sha256
-    assert report["outputs"][0]["write_report"]["provenance"]["value"]["crop_mode"] == "polygon_mask"
+    assert report["outputs"][0]["write_report"]["provenance"] is None
 
 
 def test_multipolygon_union_keeps_disjoint_regions_and_leaves_gap_empty(

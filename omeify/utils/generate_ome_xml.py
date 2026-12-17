@@ -8,8 +8,6 @@ from lxml import etree
 from tifffile import OmeXml
 
 from omeify._version import __version__
-from .ome_geometry import attach_geometry
-from .stack_geometry import attach_stack_geometry
 
 _OME_NAMESPACE = "http://www.openmicroscopy.org/Schemas/OME/2016-06"
 _PYRAMID_NAMESPACE = "openmicroscopy.org/PyramidResolution"
@@ -192,8 +190,6 @@ def generate_ome_xml(
         output_byteorder=output_byteorder,
         remove_image_names=True,
     )
-    attach_geometry(root, image_elements, (tiff_features,), pyramids=(len(level_shapes) > 1,))
-    attach_stack_geometry(root, image_elements, (tiff_features,))
     if preserved_rois is not None:
         preserved_rois.require_matching_geometry(tiff_features)
         preserved_rois.attach(root, image_elements[0])
@@ -249,9 +245,6 @@ def generate_multi_series_ome_xml(
         output_byteorder=output_byteorder,
         remove_image_names=False,
     )
-    attach_geometry(root, image_elements, [spec for _, spec, _ in normalized],
-                    pyramids=[len(shapes) > 1 for _, _, shapes in normalized])
-    attach_stack_geometry(root, image_elements, [spec for _, spec, _ in normalized])
     if provenance_json is not None:
         if not isinstance(provenance_json, str) or not provenance_json:
             raise ValueError("provenance_json must be a non-empty string or None")

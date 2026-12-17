@@ -5,20 +5,21 @@ verified image writers. Geometry can come from an annotation application, a
 notebook, or another program; the crop workflow validates it against the selected
 image and records the exported coordinates and channel mapping.
 
+**Save the crop report if you need to map a TIFF crop back to its source.**
+Use `--output-json FILE` or keep the dictionary returned by `crop()`. OME-TIFF
+exports retain the series names and pixel calibration. Source coordinates,
+polygon digests and channel mappings stay in the report.
+
 ## OME-Zarr crop products (0.22)
 
 The same crop command accepts `--input-format ome_zarr` and the Zarr source selectors.
 `--output-format ome_zarr` writes an ordered image collection at a **new directory**.
-`--shatter by_index|by_name` retains the existing grouping rules, using `.ome.zarr`
-instead of a TIFF suffix. Names and crop provenance are intentional retained
-metadata; `by_index` does not remove names from metadata. Known physical origins
-are shifted with the crop. See [OME-Zarr](ome_zarr.md) for complete examples and
-new-directory publication restrictions. Current crop report: `omeify.crop/7`;
-embedded provenance: `omeify.crop_provenance/3`. Both include the
-selected source Z/T plane (`source_z`, `source_t`) and the requested Zarr group
-(`source_group`, null for TIFF) so a cropped plane is traceable to its source.
-The group path and region/channel names should be reviewed for identifying text
-before sharing the resulting image.
+`--shatter by_index|by_name` retains the existing grouping rules and uses the
+`.ome.zarr` suffix. Known physical origins shift with the crop. The Zarr
+collection retains its `omeify.crop_provenance/3` record. Both that record and
+the `omeify.crop/7` operation report include the selected source Z/T plane
+(`source_z`, `source_t`) and the requested Zarr group (`source_group`, null
+for TIFF inputs). See [OME-Zarr](ome_zarr.md) for examples and publication rules.
 
 ## Crop known coordinates
 
@@ -90,13 +91,9 @@ lazy borrowed views; none loads the full slide. Masking changes only pixels
 outside the selection boundary to the requested fill value. Any selected channel set applies to **every ROI** in a combined or
 shattered product, including OME-Zarr output.
 
-The report's ordered `channel_mapping` and each output's embedded crop provenance
-record `source_index`, `source_name`, `output_index`, and `output_name`. These
-records include default all-channel exports too. The new crop report contract is
-`omeify.crop/7` and embedded provenance is `omeify.crop_provenance/3`; prior
-report versions are not silently rewritten. The source names in this record
-are deliberate retained metadata and must be reviewed before sharing.
-
+The report's ordered `channel_mapping` records `source_index`, `source_name`,
+`output_index`, and `output_name`, including for all-channel exports.
+OME-Zarr collections also store this mapping in the crop provenance.
 
 ## Shape-aware GeoJSON crops and padding
 
@@ -138,16 +135,14 @@ outside the actual polygon that extra margin is filled. By default, an extent
 crossing the source image fails. `--clip` trims the output to the source image;
 `--pad-outside` preserves the requested extent and fills absent source pixels.
 These two policies are mutually exclusive. An entirely off-slide ROI still fails.
-The reported crop offset may be negative with `--pad-outside` and the physical
-origin is shifted accordingly. No phantom acquisition coordinates are inferred.
+The reported crop offset may be negative with `--pad-outside`. A known
+physical origin shifts accordingly in memory and in OME-Zarr output.
 
 Shape masking and padding are performed **lazily per writer-requested block**.
-Whole-slide masks and intermediate TIFFs are never materialized. Every output
-includes the mask policy, padding, fill value, and a SHA-256 digest of its
-canonical validated polygon coordinates; retain the original GeoJSON for full
-polygon reconstruction. The `omeify.crop/7` report also records the resolved
-`input_format` and source `image_type`. Embedded crop provenance remains
-`omeify.crop_provenance/3`.
+Whole-slide masks and intermediate TIFFs are never materialized. The report
+records the mask policy, padding, fill value, a SHA-256 digest of the validated
+polygon coordinates, the resolved `input_format` and the source `image_type`.
+Keep the original GeoJSON to reconstruct the polygons.
 
 ## Crop GeoJSON
 
@@ -162,8 +157,8 @@ Exactly one of `--bounds` or `--geojson` is required. Without `--shatter`,
 many ROIs go into that one file. No extension, index, or other suffix is added. Prefer an explicit `.ome.tif` or `.ome.tiff` filename for viewers.
 Crop prints a short completion line by default; progress goes to stderr.
 Use `--output-json FILE` to save its full report, `--output-json -` for JSON-only
-stdout, or `-vvv` for the diagnostic report. [Current report contracts](reports.md)
-use crop report `omeify.crop/7` and embedded provenance `omeify.crop_provenance/3`.
+stdout, or `-vvv` for the diagnostic report. See the
+[current report contracts](reports.md).
 
 Supported inputs are a Feature, FeatureCollection, bare Polygon/MultiPolygon,
 polygon GeometryCollection, or a Feature array. `--geojson -` reads stdin.
@@ -254,23 +249,23 @@ shattered batch is not a multi-file transaction: completed files remain after a
 later I/O failure. The default combined file is installed as a single atomic
 product. Existing unrelated files, including old shattered outputs, are not deleted.
 
-These are named crop products written through `OMEMultiSeriesWriter`, including
-single-ROI files. Each file carries generated crop provenance: input series and
-shape, original requested bounds, exported bounds, one-based input indices,
-zero-based output series indices, original names, output series names, the shatter
-mode, source XY offsets (possibly negative for padded crops), polygon geometry
-type and hash, mask policy, and background value. A crop's local `(0,0)` maps to
-that source offset. No source
-filename or arbitrary source annotation properties are copied into this metadata.
-Retain the original GeoJSON for polygon geometry and other annotation properties.
+OME-TIFF stores each ROI label in the standard `Image/@Name` field, including
+for single-ROI files. The report records the source series, `source_size`
+as `[width, height]`, and `coordinate_system` as `level0_pixels`. Each entry in
+`outputs[i].regions` contains the requested and exported bounds, input index,
+output series, names and `source_offset_xy`. To map a local point back to the
+source, add this offset to its local pixel coordinates. For example, a crop
+beginning at `[500, 200]` places local `[7, 9]` at source `[507, 209]`.
 
 ### Privacy when sharing crops
 
-ROI names appear in OME series names and the embedded crop record.
-`--shatter by_name` also uses them in filenames; `--shatter by_index` removes
-them from filenames, **not from the TIFF metadata**. Rename sensitive patient or
-specimen labels in the GeoJSON before exporting. The crop record also includes
-source-image coordinates. Review channel names and image pixels separately.
+ROI names appear in OME series names in **all** shatter modes.
+`--shatter by_name` also uses them in filenames. Rename sensitive labels in
+the GeoJSON before exporting. Review channel names and pixels separately.
+The operation report includes file paths, coordinates and source names.
+OME-Zarr crop metadata also includes coordinates, source names and any
+selected group path.
+
 See [metadata minimization](../README.md#metadata-minimization-and-miti-alignment).
 
 ## Crop 0.20 migration
@@ -283,12 +278,12 @@ no compatibility alias can silently retain the old default. Use
 
 Python's second parameter is now `output_path` rather than `output_base`.
 Positional calls still work, but without shatter they write the exact requested
-path. Change bare prefixes to complete filenames for combined output. At the
-0.20 change, crop reports and embedded provenance both used `omeify.crop/2`; the report gained `output_path` and `shatter` instead of
-`naming`, and each region gained `output_name`. This checkout's current identifiers
-are `omeify.crop/7` and `omeify.crop_provenance/3`, including explicit
-source-to-output channel mappings.
-No image, geometry, or previously written file is modified by upgrading.
+path. Change bare prefixes to complete filenames for combined output.
+
+The current report is `omeify.crop/7`. When reading new TIFF crop reports,
+use `outputs[i].regions` and the top-level `channel_mapping` directly.
+`outputs[i].write_report.provenance` is null for TIFF crops. Existing files
+and reports remain unchanged.
 
 ## Python use
 
@@ -335,7 +330,7 @@ open until the view closes. Stale views cannot reconnect to a later session.
 
 Writers rebuild pyramids from the cropped raster. Keep the transformation
 with any annotations you want to map back to the original. The file-level
-`crop()` workflow records source offsets explicitly in crop provenance.
+`crop()` workflow records source offsets in its operation report.
 
 ## Focused tests
 

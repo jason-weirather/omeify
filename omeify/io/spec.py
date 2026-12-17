@@ -39,7 +39,6 @@ class OMEImageSpec:
     icc_profile: bytes | None = None
     significant_bits_override: int | None = None
     origin_yx: tuple[float, float] | None = None
-    pyramid_method: str = "mean"
     # Writer-only multidimensional descriptors. ImageMetadata/Image stay 2D.
     z_spacing_um: float | None = None
     time_increment_s: float | None = None
@@ -62,8 +61,6 @@ class OMEImageSpec:
             ):
                 raise ValueError("origin_yx requires two finite micrometer coordinates")
             object.__setattr__(self, "origin_yx", tuple(float(v) for v in self.origin_yx))
-        if self.pyramid_method not in {"mean", "nearest"}:
-            raise ValueError("pyramid_method must be mean or nearest")
         image_type = str(self.image_type)
         if image_type not in {"multichannel", "rgb", "label"}:
             raise ValueError(

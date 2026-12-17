@@ -662,10 +662,15 @@ base level is calibrated) are calculated, but **`offset_yx=None`**: the TIFF
 hierarchy does not prove the subpixel phase or pixel-edge offset. A renderer
 requiring known, common-origin edges must not treat `None` as zero. No pixels
 are decoded to recover metadata, and no source TIFF is changed. This reader
-fallback does not relax Omeify's writer/verification profile or override a
-linked, explicit Omeify geometry annotation. Other TIFF/vendor readers do not use
+fallback leaves writer verification unchanged. Other TIFF/vendor readers do not use
 this structural inference. Missing TIFF calibration is DEBUG-only during ordinary
 opens; ordinary exact SubIFD inference is logged at INFO.
+
+For calibrated OME-TIFF intensity levels the ordinary reader uses the
+nominal common-edge grid. This convention cannot recover the original filter.
+For OME-TIFF opened as labels, a reduced level has an unknown native offset.
+Use `at_level()` for local reads or resample the native labels for exact ID
+selection. Older Omeify annotations do not affect either path.
 
 ### Bio-Formats copied-resolution compatibility
 
@@ -683,8 +688,8 @@ establish creator identity. Bio-Formats' `ometiff.preserve_creator` option can
 retain an unrelated creator, so files without a recognized creator do not qualify
 for this exception.
 
-When ordinary reduced-level validation would quarantine the hierarchy, and there
-is no linked authoritative Omeify geometry record, the reader may recover it:
+When ordinary validation would quarantine the reduced levels, recovery
+requires the following conditions.
 
 1. Native metadata and mapped physical planes must pass ordinary validation;
    every native IFD must additionally have usable TIFF X/Y calibration agreeing
@@ -744,7 +749,7 @@ formats whose XML-to-IFD mapping cannot be established still raise an error.
 
 An explicit unavailable `level=` or `native_level=` request raises an error. Its
 coordinates are never silently interpreted at another resolution. Invalid native
-metadata, ambiguous native plane mapping, malformed authoritative geometry records,
+metadata, ambiguous native plane mapping,
 and pixel-decoding errors remain errors. Validation here checks headers; it does
 not certify every compressed pixel payload. No pyramid is generated on open and no
 source file is modified. Native reads retain their usual bounded regional decoding.

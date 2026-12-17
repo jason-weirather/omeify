@@ -36,7 +36,7 @@ def test_other_creators_do_not_match(creator):
 def write_pyramid(path, *, shapes=((97, 193), (48, 96), (24, 48)),
                   creator="OME Bio-Formats 6.12.0", axes="CYX", step=2,
                   calibration="copied", base_ome=True, flags=True,
-                  byteorder="<", geometry=False):
+                  byteorder="<"):
     """Independent per-plane headers; full arrays encode plane and level identity."""
     h, w = shapes[0]
     rgb = axes == "YXS"
@@ -49,14 +49,6 @@ def write_pyramid(path, *, shapes=((97, 193), (48, 96), (24, 48)),
                  **({"PhysicalSizeX": .5, "PhysicalSizeY": .75,
                      "PhysicalSizeXUnit": "µm", "PhysicalSizeYUnit": "µm"} if base_ome else {}))
     description = xml.tostring()
-    if geometry:
-        from lxml import etree
-        from types import SimpleNamespace
-        from omeify.utils.ome_geometry import attach_geometry
-        root = etree.fromstring(description.encode())
-        attach_geometry(root, root.findall(f"{{{etree.QName(root).namespace}}}Image"),
-                        [SimpleNamespace(origin_yx=(0., 0.), pyramid_method="mean")])
-        description = etree.tostring(root, encoding="unicode")
     arrays = []
     with tifffile.TiffWriter(path, byteorder=byteorder, bigtiff=True) as writer:
         for plane in range(plane_count):
@@ -152,9 +144,8 @@ def test_rgb_and_label_readers_share_recovery(tmp_path, axes, reader):
     {"shapes": ((97,193), (48,64))},  # Anisotropic reduction.
     {"shapes": ((96,192), (48,96), (12,24))},  # Changing factor.
     {"flags": False},
-    {"geometry": True},
 ])
-def test_unproved_or_authoritative_geometry_stays_native_only(tmp_path, kwargs):
+def test_unproved_geometry_stays_native_only(tmp_path, kwargs):
     path = tmp_path / "no-recovery.ome.tif"
     write_pyramid(path, **kwargs)
     with pytest.warns(PyramidWarning, match="native level 0"), OMETiffReader(path) as img:

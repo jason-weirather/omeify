@@ -211,7 +211,8 @@ def test_scn_convert_default_jpeg_and_explicit_lossless(tmp_path):
     convert(path, lossless_out, input_format="scn", series=1, compression="Deflate")
     with LeicaSCNHEReader(path, series=1) as input_image, OMETiffReader(lossless_out) as output:
         np.testing.assert_array_equal(output.asarray(), input_image.asarray())
-        assert output.origin_yx == input_image.origin_yx
+        assert input_image.origin_yx == (12.8, 6.55)
+        assert output.origin_yx is None
         assert output.pixel_size == input_image.pixel_size
 
 
@@ -272,6 +273,6 @@ def test_scn_quarantines_unsupported_photometric_in_reduced_level(tmp_path, monk
                 pyramid_levels=1, tile_size=32, max_workers=1, cache_directory=tmp_path)
     with OMETiffReader(output) as rebuilt:
         assert len(rebuilt.levels) == 2
-        assert rebuilt.origin_yx == (12.8, 6.55)
+        assert rebuilt.origin_yx is None
         np.testing.assert_array_equal(rebuilt.asarray(), detail)
     assert source.read_bytes() == original

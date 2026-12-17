@@ -11,6 +11,16 @@ checkpoint. Keep those revisions and the application's existing numerical
 requirements in legacy environments. Modern CZI support requires Python 3.12
 and NumPy 2.1. The core image formats require no installation extras.
 
+## Changing exported metadata
+
+Read the [charter amendment process](../CHARTER.md#metadata-changes-require-a-charter-amendment)
+before proposing a change to the metadata contract. The header inventory in
+the README and `tests/test_minimal_tiff_header.py` cover the default 2D path.
+For a new dependency version, inspect any additional elements, attributes,
+text and namespaces before changing those expectations. Run the collection,
+crop, stack, ROI and calibration tests too. An XSD pass alone cannot detect
+an unapproved field.
+
 ## Test maintenance policy
 
 Keep tests for current observable behavior, scientific pixel/axis correctness,
@@ -189,7 +199,7 @@ POSIX shell example, after `python -m build`:
 CHECKOUT="$(pwd)"
 TEMP_ENV="$(mktemp -d)"
 python -m venv "$TEMP_ENV/venv"
-"$TEMP_ENV/venv/bin/python" -m pip install "$CHECKOUT/dist/omeify-0.31.2-py3-none-any.whl"
+"$TEMP_ENV/venv/bin/python" -m pip install "$CHECKOUT/dist/omeify-0.31.3-py3-none-any.whl"
 "$TEMP_ENV/venv/bin/python" -m pip check
 (cd "$TEMP_ENV" && "$TEMP_ENV/venv/bin/python" -I "$CHECKOUT/tests/installed_smoke.py")
 ```
@@ -220,9 +230,9 @@ These fixtures prove tested boundaries, not vendor-file certification, privacy
 classification, cloud deployment compatibility, or a whole-store audit.
 
 
-## PyPI publication checkpoint for 0.31.2
+## PyPI publication checkpoint for 0.31.3
 
-`pyproject.toml` specifies **omeify 0.31.2**. Complete the Python 3.12 and newer
+`pyproject.toml` specifies **omeify 0.31.3**. Complete the Python 3.12 and newer
 interoperability test lanes and the installed-wheel smoke check before release.
 Publishing is an explicit maintainer action requiring a configured PyPI account
 or trusted-publishing identity; the source checkout does not publish by itself.
@@ -230,13 +240,13 @@ or trusted-publishing identity; the source checkout does not publish by itself.
 ```bash
 python -m pip install 'build>=1.2' 'twine>=6'
 python -m build
-python -m twine check dist/omeify-0.31.2*
+python -m twine check dist/omeify-0.31.3*
 # Authenticate via trusted publishing or an approved PyPI token mechanism.
-python -m twine upload dist/omeify-0.31.2*
+python -m twine upload dist/omeify-0.31.3*
 python -m pip index versions omeify
 ```
 
-Check that `omeify-0.31.2-py3-none-any.whl` installs outside this checkout and
+Check that `omeify-0.31.3-py3-none-any.whl` installs outside this checkout and
 that `omeify version --json`, CZI and iSyntax reads/conversions, TIFF read/write and OME-Zarr
 HTTP/local read/write work from that installed distribution. Do not commit
 `.pypirc`, tokens, or AWS credentials. Native S3 uses the optional `omeify[s3]` extra, not an import side

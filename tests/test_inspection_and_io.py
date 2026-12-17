@@ -371,10 +371,7 @@ def test_public_ome_tiff_writer_emits_miti_profiled_multichannel_output(
     assessment = TiffInspector(output).report["ome"]["miti"]
     assert assessment["status"] == "pass"
     assert assessment["missing_fields"] == []
-    # The inspection report lists supplemental annotations independently
-    # of the minimum-profile verdict. Only a pyramid needs a sampling record.
-    expected = ["OME/StructuredAnnotations[0]/MapAnnotation[1]"] if pyramid_levels else []
-    assert assessment["extra_metadata"] == expected
+    assert assessment["extra_metadata"] == []
 
     with OMETiffReader(output) as image:
         assert image.channel_count == 3

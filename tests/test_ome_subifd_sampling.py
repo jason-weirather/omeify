@@ -115,21 +115,6 @@ def test_missing_reduced_image_flags_cannot_authorize_inference(tmp_path):
         assert image.levels[1].downsample_yx is None
 
 
-def test_explicit_ome_geometry_record_is_never_repaired_by_inference(tmp_path, monkeypatch):
-    path = tmp_path / "broken-record.ome.tif"
-    _write_pyramid(path, [(192, 384), (96, 192)])
-    monkeypatch.setattr(
-        "omeify.io._tiff_sources.ome.read_geometry",
-        lambda *_: {"schema": "omeify.geometry/1", "origin_yx_um": [0, 0],
-                   "pyramid_method": "mean"},
-    )
-    with (
-        pytest.raises(ValueError, match="requires calibrated pyramid levels"),
-        OMETiffReader(path),
-    ):
-        pass
-
-
 def test_thirteen_channel_seven_level_ome_uses_existing_subifds(tmp_path):
     # Exercise the multiplex layout and all per-plane SubIFD offsets, not an RGB shortcut.
     path = tmp_path / "multiplex.ome.tif"

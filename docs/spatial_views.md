@@ -75,6 +75,30 @@ For a native-pixel annotation, pass its original bounds directly with
 input, plan adjacent tiles in local pixels. Rounding two independently
 transformed native boxes outward can include the same boundary pixel twice.
 
+## Check two working grids
+
+Use `image.require_aligned(mask)` before pairing pixels by row and column.
+Both images must be open. Their current height and width must match exactly,
+and both must provide physical X and Y pixel sizes. Each spacing is compared
+in µm with relative tolerance `1e-9` and zero absolute tolerance. The method
+returns `None` on success and raises `ValueError` for missing or incompatible
+calibration or a shape mismatch. It reads no pixels and performs no resampling.
+
+```python
+import omeify
+
+with (
+    omeify.open_image("slide.ome.tif") as image,
+    omeify.open_image("mask.ome.tif", image_type="label") as mask,
+):
+    image.require_aligned(mask)
+```
+
+The check ignores channels, data types, origins and links to parent images.
+Two crops of different tissue can pass. Confirm separately that the inputs
+represent the same field and are registered. A lower-resolution mask covering
+the same area needs explicit resampling before this check can pass.
+
 ## Image properties and methods
 
 | Property | Meaning |

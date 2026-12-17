@@ -366,7 +366,9 @@ writer boundary. This gate is a workflow policy, not a new requirement for
 physical-anisotropy pyramids still require calibrated Z, even if ordinal mode
 was declared. Low-level metadata overrides remain borrowed views:
 `dataset.with_metadata(pixel_size=..., z_spacing_um=..., time_increment_s=...)`.
-Regular intrinsic Z/T origins are kept separately from acquisition measurements.
+Intrinsic Z/T origins remain available on views and in NGFF transforms.
+TIFF exports keep standard sampling intervals and curated plane timing.
+The TIFF writer report returns null for `z_origin_um` and `time_origin_s`.
 
 TIFF uses the existing tiled BigTIFF writer engine, one full-resolution IFD per
 T/C/Z plane, and each plane's XY SubIFDs. Lazy plane-reader sequences bound live
@@ -424,8 +426,7 @@ conversion. Their acquisition context belongs in external curated records.
 
 The output contracts are the required OME XSD and
 `miti_ome_tiff_header.schema.json` for TIFF,
-`ome_zarr_dataset_profile.schema.json` for NGFF attributes, and
-`stack_geometry.schema.json` for intrinsic Z/T coordinate origins;
+and `ome_zarr_dataset_profile.schema.json` for NGFF attributes.
 `dataset_write_report.schema.json` describes both outputs.
 
 ## CLI scopes and mutation

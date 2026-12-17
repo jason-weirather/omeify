@@ -153,7 +153,7 @@ def write_tiff_dataset(writer, dataset, *, preserved_rois=None):
         "image": {"image_type": item.spec.image_type, "channel_names": list(item.spec.channel_names),
             "pixel_size": list(item.spec.pixel_size.to_tuple()),
             "z_spacing_um": item.spec.z_spacing_um, "time_increment_s": item.spec.time_increment_s,
-            "z_origin_um": item.spec.z_origin_um, "time_origin_s": item.spec.time_origin_s},
+            "z_origin_um": None, "time_origin_s": None},
         "pyramid": {"axes": "xy", "method": item.downsample,
             "level_shapes": [list(s) for s in item.level_shapes]},
         "verification": result.verification,

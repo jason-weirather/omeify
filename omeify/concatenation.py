@@ -54,15 +54,11 @@ def _source_significant_bits(reader: OMETiffReader) -> int | None:
 
 
 def _source_downsample(reader: OMETiffReader) -> str:
-    """Honor known pyramid geometry; otherwise conservatively handle scalar IDs.
+    """Avoid averaging potential label IDs in single-channel integer data.
 
-    A normal OME image does not say whether an integer grayscale plane contains
-    labels. In the absence of an Omeify geometry record, nearest-neighbor avoids
-    averaging unknown integer IDs. RGB/other intensity images use ordinary mean.
+    Standard TIFF calibration describes spacing. It cannot identify the filter
+    used for the original overviews. Select a new filter for the new image.
     """
-    method = reader._file_source.pyramid_method
-    if method is not None and len(reader.levels) > 1:
-        return method
     if (reader.channel_count == 1 and reader.image_type != "rgb"
             and np.issubdtype(reader.dtype, np.integer)):
         return "nearest"

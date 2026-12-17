@@ -119,7 +119,8 @@ interpretation, calibration and geometry. It exposes only shared safe levels.
 offsets when present. `dataset.acquisition_plane(z=i)` retains individual
 offsets even for an irregular grid. A regular measured grid supplies scale
 and origin in µm. Use `OMETiffWriter.write_dataset` for a compatible regular
-stack. Time selection and floating-point mutation remain outside scope.
+stack. TIFF preserves the Z spacing and omits the source focus origin.
+Time selection and floating-point mutation remain outside scope.
 
 Physical spacing comes from calibrated TIFF X/Y resolution tags in cm or inches.
 Without usable XY spacing the image remains readable in pixels. Export requires

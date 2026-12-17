@@ -169,20 +169,12 @@ file-level crop workflow separately records source-relative ROI offsets. Use
 `image.with_metadata(origin_yx=(y_um, x_um))` to establish an explicit physical
 origin without changing pixels.
 
-For TIFF output, an image with a known origin gets a linked
-`omeify.geometry/1` MapAnnotation containing `origin_yx_um` (a finite Y/X
-pair) and `pyramid_method` (`mean` or `nearest`). When the origin is unknown,
-a rebuilt pyramid instead gets `omeify.sampling/1` with just the method.
-This preserves the reduction's offset in native pixels without inventing
-a physical origin. Neither annotation sets acquisition `Plane/PositionX/Y`.
-An unlocated image without reductions needs neither record.
-
-Omeify reads these records through the authoritative OME Image mapping.
-Each record requires its own namespace and schema identifier. The packaged
-`ome_geometry.schema.json` contract allows no additional fields. Reading
-rejects duplicate JSON keys, records exceeding 4 KiB of UTF-8 and multiple
-linked geometry or sampling records for one image. Other TIFF readers
-can use standard pixel sizes and samples even if they ignore this metadata.
+OME-TIFF export starts an independent calibrated raster. The source's XY,
+Z and T translations are not transferred. A later conversion back to Zarr
+therefore establishes local coordinates. Keep the original NGFF data or
+a separate mapping for source-relative analysis. Standard pixel sizes,
+physical Z spacing, time increments and curated plane timing remain available
+where applicable. No microscope stage position is synthesized.
 
 ## Canonical output profile
 

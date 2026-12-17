@@ -5,13 +5,11 @@ import copy
 import json
 from importlib.resources import files
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
 import zarr
 from click.testing import CliRunner
-from lxml import etree
 
 from omeify import (
     MultichannelImage, OMEImageSeries, OMEZarrCollectionWriter, PixelSize, ZarrInspector,
@@ -21,11 +19,9 @@ from omeify.cli import main
 from omeify.io.ome_zarr.metadata import output_attributes, profile_errors
 from omeify.io.ome_zarr.store import location
 from omeify.reports import report_validator, validate_report
-from omeify.utils import ome_geometry
 from zarr_fixture import fixture
 
 SIZE = PixelSize(.5, .7, "µm")
-NS = "http://www.openmicroscopy.org/Schemas/OME/2016-06"
 
 
 @pytest.fixture
@@ -99,46 +95,8 @@ def test_profile_checks_value_relationships_after_schema(canonical_attributes, f
     assert profile_errors(a)
 
 
-def test_valid_attributes_and_geometry_use_packaged_contracts(canonical_attributes):
+def test_valid_attributes_use_packaged_contracts(canonical_attributes):
     assert profile_errors(canonical_attributes) == ()
-    root = etree.Element(f"{{{NS}}}OME")
-    image = etree.SubElement(root, f"{{{NS}}}Image", ID="Image:0")
-    spec = SimpleNamespace(origin_yx=(7., -8.), pyramid_method="nearest")
-    ome_geometry.attach_geometry(root, [image], [spec])
-    record = ome_geometry.read_geometry(root, image)
-    validate_report(record, "ome_geometry.schema.json")
-    assert record == {"schema": "omeify.geometry/1", "origin_yx_um": [7, -8],
-                      "pyramid_method": "nearest"}
-    assert "PositionX" not in etree.tostring(root).decode()
-
-
-@pytest.mark.parametrize("payload", [
-    '{"schema":"omeify.geometry/1","origin_yx_um":[0,0],"pyramid_method":"mean","extra":"private"}',
-    '{"schema":"omeify.geometry/1","origin_yx_um":[true,0],"pyramid_method":"mean"}',
-    '{"schema":"omeify.geometry/1","origin_yx_um":[NaN,0],"pyramid_method":"mean"}',
-    '{"schema":"omeify.geometry/1","origin_yx_um":[1e999,0],"pyramid_method":"mean"}',
-    '{"schema":"omeify.geometry/1","origin_yx_um":[0,0],"pyramid_method":"mean","pyramid_method":"nearest"}',
-    '{"schema":"omeify.geometry/1","origin_yx_um":[0],"pyramid_method":"mean"}',
-    '{"schema":"omeify.geometry/1","origin_yx_um":[0,0],"pyramid_method":"affine"}',
-])
-def test_linked_geometry_rejects_ambiguous_or_out_of_contract_json(payload):
-    root = etree.Element(f"{{{NS}}}OME")
-    image = etree.SubElement(root, f"{{{NS}}}Image", ID="Image:0")
-    ome_geometry.attach_geometry(root, [image], [SimpleNamespace(origin_yx=(0., 0.), pyramid_method="mean")])
-    root.find("{*}StructuredAnnotations/{*}MapAnnotation/{*}Value/{*}M").text = payload
-    with pytest.raises(ValueError):
-        ome_geometry.read_geometry(root, image)
-
-
-def test_geometry_checks_generation_and_encoded_byte_limit():
-    with pytest.raises(ValueError):
-        ome_geometry.record_for_spec(SimpleNamespace(origin_yx=(0, 0), pyramid_method="private"))
-    root = etree.Element(f"{{{NS}}}OME")
-    image = etree.SubElement(root, f"{{{NS}}}Image", ID="Image:0")
-    ome_geometry.attach_geometry(root, [image], [SimpleNamespace(origin_yx=(0, 0), pyramid_method="mean")])
-    root.find("{*}StructuredAnnotations/{*}MapAnnotation/{*}Value/{*}M").text = "µ" * 2100
-    with pytest.raises(ValueError, match="bound"):
-        ome_geometry.read_geometry(root, image)
 
 
 @pytest.mark.parametrize("target", ["root", "manifest"])

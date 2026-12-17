@@ -124,9 +124,6 @@ def verify_single_output(
             if value is not None and (float(pixels.get(xml, "nan")) != value or
                                       pixels.get(xml + "Unit") != unit):
                 raise ValueError(f"OME {xml} differs from the writer specification")
-        from omeify.utils.stack_geometry import read_stack_geometry, stack_record
-        if read_stack_geometry(root, image) != stack_record(spec):
-            raise ValueError("Intrinsic Z/T geometry differs from the writer specification")
         verification["tiff_data_mapping_matches"] = True
 
         if len(prepared.level_shapes) > 1:

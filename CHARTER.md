@@ -19,7 +19,7 @@ For supported conversions, Omeify aims to guarantee two kinds of completeness:
   every downstream application.
 - **Image-interpretation completeness:** the output contains the smallest curated,
   validated description sufficient to interpret its numeric pixels, channel and
-  RGB meaning, known spatial/temporal sampling, and coordinate relationships.
+  RGB meaning, known spatial/temporal sampling, and the axes of the output.
   Unknown physical quantities remain unknown, rather than being invented to make
   a header appear complete. Viewers must not be led to misinterpret axes, channels,
   color profiles, or physical distances. Identical default pseudocolors and
@@ -107,8 +107,9 @@ multi-Z physical-size checklist.
 
 6. **Rebuild metadata deliberately.** Generate a constrained, validated output
    vocabulary instead of copying arbitrary source headers, annotations, paths, or
-   ICC payloads. Retain necessary interpretation and explicitly supported
-   provenance; do not silently discard geometry an export cannot represent.
+   ICC payloads. Describe the independent output. Document which spatial
+   relationships survive each format boundary. Keep source mappings available
+   to callers through views and operation reports.
    For time series, a regular `TimeIncrement` suffices when known; curate optional
    per-plane `DeltaT` where recorded to preserve actual acquisition timing,
    including irregular timing within nominal T points. Neither is required to
@@ -152,6 +153,38 @@ multi-Z physical-size checklist.
     Required backend tests need real dependencies; optional skips and mocked tests
     do not establish interoperability. Preserve 2D behavior with regression tests.
 
+## Metadata changes require a charter amendment
+
+An exported OME-TIFF stands on its own. A reader can interpret the image
+without knowing which application created it. The current working raster
+defines its dimensions, pixel values and calibration. Cropping, resampling
+or converting a located source does not authorize embedding its parent
+coordinates, transform, reduction method or processing history. Keep those
+relationships in memory or in a separate report. OME-Zarr uses its native
+coordinate transformations.
+
+The [header inventory](README.md#what-does-omeify-put-in-ome-tiff) defines
+the approved OME-TIFF vocabulary. Keep standard UUID handling, the pyramid
+resolution table and intended series names, including GeoJSON region labels.
+Preserving source ROIs and supplying collection provenance require explicit
+caller choices. Routine workflows must never opt in on a caller's behalf.
+A schema-valid extension point alone does not justify a new field.
+
+Treat any change to the emitted vocabulary, meaning, defaults or retention
+policy, including opt-in additions and dependency-generated fields, as a
+charter amendment. Before implementation, obtain explicit maintainer approval
+of a written proposal covering these points.
+
+1. Identify the concrete reader or scientific need and the failure without
+   the change. Explain why an operation report or in-memory view cannot meet it.
+2. Specify the exact fields, standard or namespace, values, units, defaults,
+   affected formats and conditions for inclusion and omission.
+3. Assess interoperability, disclosure risk and migration for existing files
+   and consumers. Show representative before and after headers.
+4. Record the decision with the charter and update the inventory, documentation
+   and regression tests together. Verify both presence and absence on actual
+   outputs, including an independent reader where applicable.
+
 ## Spatial contract for applications
 
 A 2D Image represents an observation over a spatial extent on a working grid.
@@ -163,7 +196,9 @@ the file format, pyramid reduction factors, or the history of intermediate views
   the selected 2D observation. Local pixels belong to the current view. A
   crop, level selection, or resampling changes local geometry while preserving
   the native coordinate system. Reopening an independent output establishes
-  a new observation. Do not infer registration between observations.
+  a new observation. `Image.require_aligned(other)` checks the working YX
+  dimensions and calibrated pixel spacing on both axes. Registration and
+  identity of the tissue remain the caller's responsibility.
 - **Separate stored resolutions from working geometry.** Preserve the usable
   source pyramid and its indices across views. An arbitrary working resolution
   gets no invented level number. Shape, calibration, channels, and ordinary

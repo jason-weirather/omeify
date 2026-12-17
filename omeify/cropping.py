@@ -110,6 +110,9 @@ def crop(
     ``output_path`` is the exact destination, with one series per ROI in input
     order, even for a single ROI. Series names have a padded one-based index plus
     the supplied name (or ROI). Supplied names never choose paths by default.
+    TIFF exports keep the ROI names in Image/@Name. Source coordinates, geometry
+    digests and channel selections remain in the operation report. OME-Zarr
+    collections also retain their crop provenance in the collection attributes.
     ``shatter='by_index'`` writes one file per ROI; ``shatter='by_name'`` groups
     equal names into files, with unnamed ROIs falling back to their input indices.
     Shattered filenames insert the name/index before the selected format's suffix.
@@ -251,6 +254,14 @@ def crop(
                 jpeg_quality=jpeg_quality, jpeg_subsampling=jpeg_subsampling,
                 max_workers=max_workers, overwrite=overwrite, cache_directory=cache_directory,
             ), members))
+        source_grid = {"coordinate_system": "level0_pixels", "source_size": [width, height]}
+        crop_details = {
+            "shatter": shatter, "source_series": series, **selection,
+            "crop_mode": ("bounding_rectangle" if mask_background == "keep" else "polygon_mask"),
+            "mask_background": mask_background, "fill_value": fill_value,
+            "padding": padding, "pad_outside": pad_outside,
+            "channel_mapping": channel_mapping,
+        }
         results = []
         with reader.with_metadata(pixel_size=effective_size) as image:
             with ExitStack() as channel_stack:
@@ -298,27 +309,20 @@ def crop(
                                 "geometry_sha256": region.geometry_sha256,
                                 "mask_applied": mask_required[region.index],
                             })
-                        provenance = complete_report({
-                            "coordinate_system": "level0_pixels",
-                            "shatter": shatter,
-                            "source_series": series, "source_size": [width, height],
-                            **selection,
-                            "crop_mode": ("bounding_rectangle" if mask_background == "keep"
-                                          else "polygon_mask"),
-                            "mask_background": mask_background, "fill_value": fill_value,
-                            "padding": padding, "pad_outside": pad_outside,
-                            "regions": roi_records, "channel_mapping": channel_mapping,
-                        }, "crop_provenance.schema.json")
-                        write_report = writer.write(entries, provenance=provenance)
+                        if output_format == "ome_zarr":
+                            provenance = complete_report(
+                                {**source_grid, **crop_details, "regions": roi_records},
+                                "crop_provenance.schema.json",
+                            )
+                            write_report = writer.write(entries, provenance=provenance)
+                        else:
+                            write_report = writer.write(entries)
                     results.append({"path": str(writer.path), "regions": roi_records,
                                     "write_report": write_report})
-    report = {"input_path": str(source_path), "source_series": series, **selection,
-            "input_format": input_format, "image_type": resolved_type,
-            "output_path": str(output_path), "shatter": shatter, "clip": clip,
-            "crop_mode": ("bounding_rectangle" if mask_background == "keep"
-                          else "polygon_mask"),
-            "mask_background": mask_background, "fill_value": fill_value,
-            "padding": padding, "pad_outside": pad_outside,
-            "channel_mapping": channel_mapping, "outputs": results}
-
+    report = {
+        "input_path": str(source_path), "input_format": input_format, "image_type": resolved_type,
+        "output_path": str(output_path), "clip": clip, "outputs": results, **crop_details,
+    }
+    if output_format == "ome_tiff":
+        report.update(source_grid)
     return complete_report(report, "crop_report.schema.json")

@@ -23,7 +23,7 @@ SIZE = PixelSize(0.25, 0.5, "µm")
 
 
 @pytest.mark.parametrize("writer_type", [TemporaryOMETiffWriter, TemporaryOMEZarrWriter])
-def test_tiled_write_uses_virtual_grid_for_all_channels_and_anchored_origin(writer_type):
+def test_tiled_write_uses_virtual_grid_and_format_specific_origin(writer_type):
     pixels = np.arange(2 * 80 * 96, dtype=np.uint16).reshape(2, 80, 96)
     with (
         MultichannelImage.from_array(
@@ -38,7 +38,9 @@ def test_tiled_write_uses_virtual_grid_for_all_channels_and_anchored_origin(writ
         assert report["pyramid"]["level_shapes"] == [[2, 32, 40], [2, 16, 20]]
         with open_image(writer.path) as result:
             assert result.transform.is_native and result.level_index == 0
-            assert result.origin_yx == (9.25, 1.125)
+            assert working.origin_yx == (9.25, 1.125)
+            expected_origin = working.origin_yx if writer_type is TemporaryOMEZarrWriter else None
+            assert result.origin_yx == expected_origin
             assert result.pixel_size == SIZE.scaled(2)
             assert result.channel_names == ("A", "B")
             np.testing.assert_array_equal(result.asarray(), working.asarray())
@@ -95,7 +97,8 @@ def test_series_resolve_absolute_levels_before_color_management(tmp_path, writer
     for index, (pixels, size, origin) in enumerate(expected):
         with open_image(path, series=index) as result:
             assert result.icc_profile == SRGB_ICC
-            assert result.pixel_size == size and result.origin_yx == origin
+            assert result.pixel_size == size
+            assert result.origin_yx == (origin if suffix == ".zarr" else None)
             np.testing.assert_array_equal(result.asarray(), pixels)
 
 

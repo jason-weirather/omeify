@@ -203,8 +203,7 @@ claim that the acquisition's sampling phase has been measured. Inferred levels
 have `offset_yx=None`, even though their `downsample_yx` and derived
 `pixel_size` may now be available. Programs needing exact correspondence of
 pixel centers must examine the data or require explicitly known offsets.
-A linked Omeify geometry record is authoritative and is never bypassed by this
-fallback. Non-SubIFD and vendor images are unaffected. Nothing is written or
+Non-SubIFD and vendor images are unaffected. Nothing is written or
 reformatted; writer metadata and verification requirements are unchanged.
 
 ### Physical pixel calibration
@@ -705,12 +704,10 @@ OME `SignificantBits` declaration are preserved without additional rounding.
 
 Source pyramid SubIFDs cannot simply be appended as file bytes while generating
 one new valid OME Image/TiffData mapping. Omeify rebuilds them with its existing
-bounded, verified writer. It retains a sampling policy when the source's linked
-Omeify geometry record identifies it. For unannotated input, single-channel
-integer images use nearest-neighbor pyramids to avoid synthesizing potential
-label IDs; other images use mean. No categorical or stain semantics are inferred
-from names. The output's pixel-center origins, when declared, survive without
-assuming all series share one source coordinate frame.
+bounded, verified writer. Single-channel integer images use nearest-neighbor
+pyramids to avoid synthesizing potential label IDs. Other images use mean.
+A rebuilt overview can differ from an earlier overview even if the base
+pixels are identical. Each output series has its own local coordinate system.
 
 The destination is checked against all input paths, symlinks and hard links;
 `--no-overwrite` refuses preexisting outputs, while default TIFF replacement
@@ -823,8 +820,8 @@ flags can be intermixed, preserving CLI occurrence order. Unprefixed decimal
 sources are zero-based indices; all other unprefixed sources are exact names.
 Use `name:0` or `index:0` to force interpretation. Omit both flags to keep all
 channels, even when using the separate rename JSON mapping. Output channel names
-and original source indices/names are recorded in the crop report and embedded
-provenance (`omeify.crop/7`, `omeify.crop_provenance/3`).
+and original source indices/names are recorded in the crop report
+(`omeify.crop/7`). Only the Zarr crop collection embeds `omeify.crop_provenance/3`.
 
 GeoJSON polygons now mask **pixels outside their exact shape**, including
 holes and MultiPolygon gaps, inside the required rectangular OME raster.
@@ -836,7 +833,7 @@ outside the source; `--clip` trims them, while `--pad-outside` retains those
 pixels with background fill. Masked RGB TIFF defaults to lossless Deflate to
 avoid JPEG blending at the mask edge unless an explicit codec overrides it.
 Masks are evaluated per requested image block, not materialized as entire slides.
-Geometry digests, padding and fill choices are recorded with the crop provenance.
+The crop report records geometry digests, padding and fill choices.
 
 Python `crop(..., channels=["DAPI", (2, "CD8a")])` uses exact names for strings,
 zero-based integers for indices, and `(source, output_name)` pairs for explicit
