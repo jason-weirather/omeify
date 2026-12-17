@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import math
+import warnings
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -43,7 +44,9 @@ class OMESource(TiffSource):
         self._plane_index = None
         self._plane_map = None
 
-    def _load_file(self, tiff: tifffile.TiffFile) -> None:
+    def _load_file(
+        self, tiff: tifffile.TiffFile, *, plane_index: OMEPlaneIndex | None = None,
+    ) -> None:
         if not tiff.is_ome:
             raise ValueError(f"TIFF does not contain recognized OME metadata: {self.path}")
         if self.series_index >= len(tiff.series):
@@ -51,7 +54,7 @@ class OMESource(TiffSource):
                 f"Series {self.series_index} does not exist ({len(tiff.series)} series)",
             )
         self._series = tiff.series[self.series_index]
-        self._plane_index = OMEPlaneIndex(tiff)
+        self._plane_index = plane_index if plane_index is not None else OMEPlaneIndex(tiff)
         self._plane_map = self._plane_index.map_series(self.series_index)
         self.z = selected_index(self._axis_info("Z"), self._requested_z, name="Z",
                                 default=self._allow_default_selection)
@@ -251,6 +254,17 @@ class OMESource(TiffSource):
             levels = (levels[0], *(replace(level, offset_yx=None) for level in levels[1:]))
         levels = self._assess_levels(levels, recovered_issues=recovered_issues)
         profile = pages[0].iccprofile if kind == "rgb" else None
+        if (self._plane_map.discard_channel_metadata and not self._diagnostic
+                and not self._plane_index.warned_surplus):
+            warnings.warn(
+                f"Surplus OME Channel declarations in {self.path} "
+                f"(first detected in series {self.series_index}). Using the scalar planes "
+                "confirmed by SizeC and TIFF storage. Ignoring conflicting channel identities "
+                "and per-plane acquisition metadata in affected series. "
+                "Use omeify inspect for the original declarations.",
+                UserWarning, stacklevel=3,
+            )
+            self._plane_index.warned_surplus = True
         return ImageMetadata(
             axes=axes, shape=levels[0].shape, dtype=native.dtype, image_type=kind,
             channel_names=names, channel_ids=ids, channel_metadata=records,
@@ -384,6 +398,8 @@ class OMESource(TiffSource):
         from types import MappingProxyType
         self._ensure_open()
         self._plane_map.linear(z=z, t=t, c=channel)
+        if self._plane_map.discard_channel_metadata:
+            return MappingProxyType({})
         records = getattr(self, "_acquisition_records", None)
         if records is None:
             records = {}
@@ -422,3 +438,24 @@ class OMESource(TiffSource):
         return tuple(
             (None if item.get("name") in (None, "") else str(item["name"]) for item in images),
         )
+
+
+class _DiscoverySeries(OMESource):
+    """Short-lived sibling for sequential metadata discovery inside an open OME session."""
+
+    def __init__(self, owner: OMESource, index: int):
+        super().__init__(
+            owner.path, series=index, labels=owner._labels, _allow_default_selection=True,
+        )
+        self._owner = owner
+
+    def _open_tiff(self):
+        self._owner._ensure_open()
+        return self._owner._tiff
+
+    def _load_file(self, tiff):
+        super()._load_file(tiff, plane_index=self._owner._plane_index)
+
+    def _close(self):
+        self._tiff = None  # Only the outer session closes the shared handle, even on failed opens.
+        super()._close()

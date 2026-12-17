@@ -46,6 +46,22 @@ interpretation-complete for index-based use under Omeify's documented MITI-
 guided exception, rather than a claim of literal satisfaction of the published
 multi-Z physical-size checklist.
 
+## Reading imperfect sources and writing strict outputs
+
+Accept an imperfect source when the available evidence unambiguously establishes
+the image interpretation needed for the requested operation. Keep usable pixels
+and independently supported measurements. If descriptive records conflict, warn
+about what was omitted or inferred and keep the original declarations available
+for inspection. Never guess pixel values, plane assignments, channel identities,
+physical calibration or spatial relationships.
+
+An unknown scale can still permit pixel access. An operation that requires a
+physical scale must obtain it from reliable metadata or an explicit caller value.
+If ambiguity affects the requested result, stop and explain what is missing.
+Every write must meet the same minimal metadata, validation and readback
+requirements regardless of source quality. Reader recovery grants no permission
+to add fields to an output.
+
 ## Core rules
 
 1. **Stay in the I/O niche.** Own image interpretation, regional access, inspection,

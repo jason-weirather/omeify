@@ -156,18 +156,23 @@ def process_dataset(input_path, output_path, *, operation, input_format, output_
         if channels is not None:
             selection["channels"] = indices
         selected=stack.enter_context(original.select(**selection))
+        z_override, z_policy = resolve_z_spacing(
+            selected, z_spacing_size=z_spacing_size, z_spacing_unit=z_spacing_unit,
+            z_spacing_ordinal=z_spacing_ordinal)
+        prepared=stack.enter_context(selected.with_metadata(channel_names=names,pixel_size=pixel_size,
+                            z_spacing_um=z_override,time_increment_s=time_increment_s))
+        if prepared.levels[0].plane_metadata.pixel_size is None:
+            raise ValueError(
+                "Dataset output requires calibrated X/Y pixels. Supply --pixel-size-x and "
+                "--pixel-size-y (optionally --pixel-size-unit) or pixel_size=PixelSize(x, y, unit)."
+            )
         preserved_rois = None
         if preserve_rois:
             from .roi_metadata import load_preserved_rois
             preserved_rois = load_preserved_rois(source, series=series)
             # Fail before scanning the selected stack for an integer mutation.
             from .io.dataset_writer import DatasetPlaneSource
-            preserved_rois.require_matching_geometry(DatasetPlaneSource(selected).spec)
-        z_override, z_policy = resolve_z_spacing(
-            selected, z_spacing_size=z_spacing_size, z_spacing_unit=z_spacing_unit,
-            z_spacing_ordinal=z_spacing_ordinal)
-        prepared=stack.enter_context(selected.with_metadata(channel_names=names,pixel_size=pixel_size,
-                            z_spacing_um=z_override,time_increment_s=time_increment_s))
+            preserved_rois.require_matching_geometry(DatasetPlaneSource(prepared).spec)
         mutation=None
         if operation == "mutate":
             if prepared.image_type != "multichannel" or prepared.dtype.kind != "f":

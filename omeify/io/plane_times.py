@@ -29,6 +29,8 @@ def plane_delta_t(dataset):
         validate_timing(size_t=1 if time_axis is None else time_axis.size)
     mapping = getattr(root, "_plane_map", None)
     if mapping is not None:
+        if mapping.discard_channel_metadata:
+            return ()
         from omeify._calibration import _children
         if not any("DeltaT" in node.attrib for node in _children(mapping.pixels, "Plane")):
             return ()

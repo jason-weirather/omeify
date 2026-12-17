@@ -265,6 +265,32 @@ omeify convert slide.ome.tif -o slide.ome.zarr \
   --output-format ome_zarr
 ```
 
+### Reading imperfect OME-TIFFs
+
+`omeify inspect` shows the original declarations. Use
+`omeify inspect fields.ome.tif --images` to list reader-visible images. When
+fields are stored as separate series, `convert` selects series 0 by default.
+To export a different field, use its zero-based index.
+
+```bash
+omeify convert fields.ome.tif --series 2 -o field-2.ome.tif
+```
+
+If the header lists surplus single-sample channels and the local TIFF planes
+confirm the complete scalar mapping declared by `SizeC`, `SizeZ`, `SizeT` and
+`TiffData`, Omeify warns and uses neutral names such as `Channel 1`. It omits
+the conflicting channel identities and per-plane acquisition records, including
+times and positions. Independent X/Y calibration remains usable. Ambiguous
+plane assignments still fail. Converted files undergo the usual output checks.
+
+You can read uncalibrated pixels. If a conversion needs missing X/Y calibration,
+supply both measured values in µm per pixel or specify `--pixel-size-unit`.
+For example, for a known 0.65 µm square pixel, use the following command.
+
+```bash
+omeify convert raw.ome.tif -o calibrated.ome.tif --pixel-size-x 0.65 --pixel-size-y 0.65
+```
+
 ### Choose a format or require an image type
 
 `--input-format` defaults to `auto`. Use an explicit format to select a

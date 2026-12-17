@@ -13,6 +13,7 @@ import numpy as np
 import tifffile
 from lxml import etree
 
+from omeify._pyramid_inspection import TiffPyramidInspector
 from omeify.reports import report_validator
 from omeify.terminal import escape_terminal
 from omeify.utils.miti_header_validator import validate_miti_ome_tiff_header
@@ -258,9 +259,8 @@ def _pixel_size_summary(pixel_size: Any) -> dict[str, Any]:
     }
 
 
-def _ome_summary(xml: str, max_text_length: int | None) -> dict[str, Any]:
-    parser = etree.XMLParser(resolve_entities=False, no_network=True, recover=False)
-    root = etree.fromstring(_xml_bytes(xml), parser=parser)
+def _ome_image_summaries(root: etree._Element) -> list[dict[str, Any]]:
+    """Source descriptors without the diagnostic-only MITI assessment."""
     namespace = etree.QName(root).namespace
 
     def tag(name: str) -> str:
@@ -352,6 +352,21 @@ def _ome_summary(xml: str, max_text_length: int | None) -> dict[str, Any]:
                 "tiff_data": tiff_data,
             }
         )
+
+    return images
+
+
+def _ome_summary(xml: str, max_text_length: int | None) -> dict[str, Any]:
+    parser = etree.XMLParser(resolve_entities=False, no_network=True, recover=False)
+    root = etree.fromstring(_xml_bytes(xml), parser=parser)
+    namespace = etree.QName(root).namespace
+
+    def tag(name: str) -> str:
+        return f"{{{namespace}}}{name}" if namespace else name
+
+    # Keep the same namespace-aware Image indexing as the TiffData mapper.
+    image_elements = [child for child in root if child.tag == tag("Image")]
+    images = _ome_image_summaries(root)
 
     # OME ROI annotations are separate from pixels and from crop GeoJSON.
     # Count immediate shape elements only; never decode Mask/BinData or emit
@@ -546,7 +561,7 @@ def _level_summary(
 def _series_summary(
     series: tifffile.TiffPageSeries,
     *,
-    tiff: tifffile.TiffFile,
+    pyramids: TiffPyramidInspector,
     series_index: int,
     detail: int,
     max_text_length: int | None,
@@ -603,8 +618,6 @@ def _series_summary(
     if ome_image is not None and ome_image.get("name"):
         series_name = str(ome_image["name"])
 
-    from omeify._pyramid_inspection import inspect_tiff_pyramid
-
     return {
         "index": int(series_index),
         "name": series_name,
@@ -621,9 +634,7 @@ def _series_summary(
             ome_image.get("physical_size") if ome_image is not None else None
         ),
         "tiff_resolution_pixel_size": tiff_resolution_pixel_size,
-        "pyramid": inspect_tiff_pyramid(
-            tiff, series_index=series_index, stored_level_count=len(levels),
-        ),
+        "pyramid": pyramids.assess(series_index=series_index, stored_level_count=len(levels)),
         "levels": rendered_levels,
     }
 
@@ -953,10 +964,11 @@ class TiffInspector:
         calibration = inspect_calibration(tiff, series_collection)
         ome_images = ome["images"] if ome is not None else []
         matched_images = [item["ome_image_index"] for item in calibration["series"]]
+        pyramids = TiffPyramidInspector(tiff, ome)
         series = [
             _series_summary(
                 item,
-                tiff=tiff,
+                pyramids=pyramids,
                 series_index=index,
                 detail=self.detail,
                 max_text_length=self.max_text_length,
@@ -969,6 +981,13 @@ class TiffInspector:
             )
             for index, item in enumerate(series_collection)
         ]
+
+        if pyramids.recovered_channel_series:
+            warnings.append(
+                f"Conflicting OME channel declarations in {pyramids.recovered_channel_series} "
+                "series. Inspection shows the raw declarations. Normal reads discard channel "
+                "identities and per-plane acquisition metadata for these series."
+            )
 
         vendor = {}
         if "ndpi" in flags:

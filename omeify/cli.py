@@ -233,7 +233,10 @@ def _pixel_size_override(
         return None
     if x is None or y is None:
         raise click.UsageError("--pixel-size-x and --pixel-size-y must be supplied together")
-    return PixelSize(x, y, unit or "µm")
+    try:
+        return PixelSize(x, y, unit or "µm")
+    except ValueError as exc:
+        raise click.UsageError(str(exc)) from exc
 
 
 @click.group(
@@ -497,8 +500,10 @@ def _ordered_cli_channels(selected_channels, named_channels):
     default=None,
     help="Maximum parallel output compression workers.",
 )
-@click.option("--pixel-size-x", type=click.FloatRange(min=0, min_open=True), default=None)
-@click.option("--pixel-size-y", type=click.FloatRange(min=0, min_open=True), default=None)
+@click.option("--pixel-size-x", type=click.FloatRange(min=0, min_open=True), default=None,
+              help="Physical width per pixel. Supply both axes if calibration is missing.")
+@click.option("--pixel-size-y", type=click.FloatRange(min=0, min_open=True), default=None,
+              help="Physical height per pixel. Supply both axes if calibration is missing.")
 @click.option(
     "--pixel-size-unit",
     type=str,

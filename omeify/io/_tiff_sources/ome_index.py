@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from math import prod
 
 from omeify._calibration import _children, _local_ifd, _ome_images
-from omeify.inspection import _ome_summary
+from omeify.inspection import _ome_image_summaries
 
 
 def _number(node, key, default=None):
@@ -45,7 +45,16 @@ class PlaneMap:
         channels = _children(pixels, "Channel")
         samples = tuple(_number(c, "SamplesPerPixel", 1) for c in channels)
         size_c = _number(pixels, "SizeC")
-        if not channels:
+        # A scalar acquisition can retain a stale channel list. Use SizeC only
+        # when the local TIFF planes independently prove the full mapping below.
+        # Never infer a sample grouping or retain a prefix of conflicting names.
+        self.discard_channel_metadata = (
+            samples_per_page == 1 and 0 < size_c < len(samples)
+            and all(n == 1 for n in samples)
+        )
+        if self.discard_channel_metadata:
+            samples = (1,) * size_c
+        elif not channels:
             # Channel declarations are optional in OME 2016-06. The physical
             # TIFF samples per page distinguish scalar planes from RGB, without
             # guessing RGB from the mere presence of three scalar channels.
@@ -75,6 +84,9 @@ class PlaneMap:
             first = {a: _number(data, "First" + a, 0) for a in "ZCT"}
             start = self.linear(**{a.lower(): v for a, v in first.items()})
             ifd = _number(data, "IFD", 0)
+            if (self.discard_channel_metadata and "PlaneCount" not in data.attrib
+                    and "IFD" not in data.attrib and page_count != self.count):
+                raise ValueError("Surplus OME channels without an unambiguous TIFF plane count")
             count = _number(data, "PlaneCount", 1 if "IFD" in data.attrib else
                             min(page_count - ifd, self.count - start))
             if count == 0:
@@ -113,13 +125,14 @@ class PlaneMap:
 
 
 class OMEPlaneIndex:
-    def __init__(self, tiff):
+    def __init__(self, tiff, *, summary=None):
         self.tiff = tiff
         self.items, state = _ome_images(tiff)
         if state != "parsed_ome":
             raise ValueError(f"Cannot associate TIFF series: {state}")
-        self._summary = _ome_summary(tiff.ome_metadata, None)
+        self._images = None if summary is None else summary["images"]
         self._mapped = {}
+        self.warned_surplus = False
 
     def map_series(self, series_index):
         if series_index in self._mapped:
@@ -157,4 +170,10 @@ class OMEPlaneIndex:
         return mapping
 
     def summary(self, series_index):
-        return self._summary["images"][self.map_series(series_index).index]
+        mapping = self.map_series(series_index)
+        if self._images is None:
+            self._images = _ome_image_summaries(mapping.pixels.getroottree().getroot())
+        image = self._images[mapping.index]
+        if mapping.discard_channel_metadata:
+            return {**image, "channels": []}
+        return image

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .io.dataset import open_dataset
+from .io.dataset import ImageDataset, open_dataset
 from .io.dataset_metadata import AxisInfo
 from .io.formats import InputFormat, InputSelection, check_image_type
 from .io.image_metadata import ImageLevel, integer
@@ -98,37 +98,51 @@ def describe_source(
     """
     resolved = resolve_input_format(path, input_format=input_format)
 
-    def describe(index: int):
-        with open_dataset(
+    def session(index: int, owner: ImageDataset | None = None) -> ImageDataset:
+        if owner is not None and resolved == "ome_tiff":
+            from .io._tiff_sources.ome import _DiscoverySeries
+            return ImageDataset(_DiscoverySeries(owner._source, index))
+        return open_dataset(
             path, input_format=resolved, series=index, group=group,
             image_type=image_type, channel_name_field=channel_name_field,
             intrinsic_only=intrinsic_only, storage_options=storage_options,
-        ) as dataset:
+        )
+
+    def describe(dataset: ImageDataset, index: int) -> tuple[ImageDescription, int]:
+        if resolved == "ome_tiff":
+            # Do not map every other series just to get one name.
+            name = dataset._source.series_name()
+            count = len(dataset._source._tiff.series)
+        else:
             names = dataset.series_names
-            z, t = dataset.axis_info("Z"), dataset.axis_info("T")
-            # Plane zero supplies XY geometry without selecting pixels for the caller.
-            with dataset.plane(z=0 if z else None, t=0 if t else None) as plane:
-                image = ImageDescription(
-                    series=index, name=names[index], input_format=resolved,
-                    image_type=plane.image_type, axes=plane.axes, shape=plane.shape,
-                    dtype=plane.dtype, channel_names=plane.channel_names,
-                    pixel_size=plane.pixel_size, levels=plane.levels, z=z, t=t,
-                    focus_offsets_nm=getattr(dataset._source, "focus_offsets_nm", None),
-                )
-            return image, len(names), dataset.backing_paths
+            name, count = names[index], len(names)
+        z, t = dataset.axis_info("Z"), dataset.axis_info("T")
+        # Plane zero supplies XY geometry without selecting pixels for the caller.
+        with dataset.plane(z=0 if z else None, t=0 if t else None) as plane:
+            image = ImageDescription(
+                series=index, name=name, input_format=resolved,
+                image_type=plane.image_type, axes=plane.axes, shape=plane.shape,
+                dtype=plane.dtype, channel_names=plane.channel_names,
+                pixel_size=plane.pixel_size, levels=plane.levels, z=z, t=t,
+                focus_offsets_nm=getattr(dataset._source, "focus_offsets_nm", None),
+            )
+        return image, count
 
     first = 0 if series is None else integer(series, "series")
-    primary, count, paths = describe(first)
-    images = [primary]
-    unavailable = []
-    if series is None:
-        for index in range(1, count):
-            try:
-                image, _, _ = describe(index)
-            except (ValueError, TypeError, IndexError, NotImplementedError) as exc:
-                unavailable.append((index, str(exc)))
-            else:
-                images.append(image)
+    with session(first) as primary:
+        image, count = describe(primary, first)
+        paths = primary.backing_paths
+        images = [image]
+        unavailable = []
+        if series is None:
+            for index in range(1, count):
+                try:
+                    with session(index, primary) as other:
+                        image, _ = describe(other, index)
+                except (ValueError, TypeError, IndexError, NotImplementedError) as exc:
+                    unavailable.append((index, str(exc)))
+                else:
+                    images.append(image)
     for image in images:
         check_image_type(image.image_type, require_image_type, series=image.series)
     return SourceDescription(tuple(images), tuple(paths), tuple(unavailable))
