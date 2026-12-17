@@ -169,17 +169,20 @@ file-level crop workflow separately records source-relative ROI offsets. Use
 `image.with_metadata(origin_yx=(y_um, x_um))` to establish an explicit physical
 origin without changing pixels.
 
-When writing a located image to TIFF, Omeify records the origin and known pyramid
-sampling policy in a linked, controlled `omeify.geometry/1` MapAnnotation. Its
-reader recovers that record through the authoritative OME Image mapping. It does
-not mislabel the origin as acquisition `Plane/PositionX/Y`. Ordinary TIFF readers
-still see standard pixels and physical pixel sizes; interpreting this supplemental
-origin requires understanding the annotation. Arbitrary external TIFF annotations
-are not imported as geometry. The stored record has the packaged
-`ome_geometry.schema.json` contract: `schema`, `origin_yx_um` (finite Y/X pair),
-and `pyramid_method` (`mean` or `nearest`), with no additional fields. Both
-serialization and interpretation check it; reading also rejects duplicate JSON
-keys and records exceeding 4 KiB of UTF-8.
+For TIFF output, an image with a known origin gets a linked
+`omeify.geometry/1` MapAnnotation containing `origin_yx_um` (a finite Y/X
+pair) and `pyramid_method` (`mean` or `nearest`). When the origin is unknown,
+a rebuilt pyramid instead gets `omeify.sampling/1` with just the method.
+This preserves the reduction's offset in native pixels without inventing
+a physical origin. Neither annotation sets acquisition `Plane/PositionX/Y`.
+An unlocated image without reductions needs neither record.
+
+Omeify reads these records through the authoritative OME Image mapping.
+Each record requires its own namespace and schema identifier. The packaged
+`ome_geometry.schema.json` contract allows no additional fields. Reading
+rejects duplicate JSON keys, records exceeding 4 KiB of UTF-8 and multiple
+linked geometry or sampling records for one image. Other TIFF readers
+can use standard pixel sizes and samples even if they ignore this metadata.
 
 ## Canonical output profile
 

@@ -19,7 +19,7 @@ from ._selection import normalize_channel_indices
 from .base import _semantic_image
 from .dataset_metadata import selected_index
 from .dataset_source import check_dataset_source, validate_dataset_levels
-from .formats import InputFormat, InputSelection, check_image_type
+from .formats import InputFormat, InputSelection, SourceSelection, check_image_type
 from .image_metadata import integer
 from .spec import ImageType
 from .image_source import ImageSource
@@ -42,6 +42,7 @@ class _DatasetPlaneSource(ImageSource):
         self._input_format = dataset.input_format
         self._session = dataset.generation
         self.plane_selection = PlaneSelection(z, t, level, dataset.identity)
+        self._source_selection = SourceSelection._from_source(dataset._source, self.plane_selection)
         self._level_map = dataset._plane_level_map(level)
 
     @property

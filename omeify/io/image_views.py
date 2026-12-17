@@ -104,6 +104,7 @@ class MetadataSource(BorrowedSource):
             levels=levels,
         )
         super().__init__(metadata, (image,))
+        self._source_selection = image.source_selection
         self._image = image
 
     def _read_region(

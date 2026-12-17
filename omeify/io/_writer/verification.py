@@ -489,7 +489,8 @@ def verify_physical_calibration(
     ifd = 0
     checked = 0
     for image_index, (image, item) in enumerate(zip(images, prepared, strict=True)):
-        if read_geometry(root, image) != record_for_spec(item.spec):
+        expected_geometry = record_for_spec(item.spec, pyramid=len(item.level_shapes) > 1)
+        if read_geometry(root, image) != expected_geometry:
             raise ValueError("OME image-coordinate metadata differs from the writer specification")
         pixels = image.find(f"{{{OME_NAMESPACE}}}Pixels")
         declared = ome_calibration(pixels)

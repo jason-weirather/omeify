@@ -30,7 +30,7 @@ from .io import (
 from .io.dataset import ImageDataset, PlaneSelection, open_dataset
 from .io.dataset_metadata import AxisInfo, DatasetLevel
 from .io.prefetch import PlaneRequest, PrefetchPolicy
-from .io.formats import INPUT_SELECTIONS
+from .io.formats import INPUT_SELECTIONS, SourceSelection
 from .io.source_reader import open_image
 from .mutation import mutate
 from .ndpi_inspection import NdpisInspector
@@ -75,6 +75,7 @@ __all__ = [
     "probe_rgb",
     "ImageDataset",
     "PlaneSelection",
+    "SourceSelection",
     "open_dataset",
     "AxisInfo",
     "DatasetLevel",

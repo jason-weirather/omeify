@@ -285,6 +285,12 @@ class _Plan:
             self.extent, self.raster.pixel_size, pixel_size=pixel_size, scale=scale,
             spatial_shape=spatial_shape,
         )
+        # A nearest pyramid discards IDs. Even if a reduced grid covers the
+        # whole field (e.g. odd dimensions), its samples need not be those at
+        # the requested centers. Older OME-TIFFs may also lack sampling phase.
+        if (labels and source_level is None and self.source_level == 0
+                and self.root.input_format == "ome_tiff"):
+            source_level = 0
         sampling = self._choose(step, source_level, allow_upscale)
         origin = _shift(
             self.raster.origin_yx, self.raster.pixel_size, (step[0] - 1) / 2, (step[1] - 1) / 2,
@@ -317,6 +323,7 @@ class SpatialSource(BorrowedSource):
             **overrides,
         )
         super().__init__(metadata, (image,))
+        self._source_selection = image.source_selection
         self.plan = plan
         self.transform = plan.transform
 

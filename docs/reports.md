@@ -219,7 +219,7 @@ References resolve against packaged resources, never by fetching their `$id` URL
 | `ome_zarr_profile.schema.json` | Canonical NGFF 0.5 image attributes: `omeify.ome_zarr/1` policy |
 | `ome_zarr_collection.schema.json` | Canonical NGFF 0.5 collection-root attributes, not the writer report |
 | `ome_zarr_manifest.schema.json` | Canonical `OME/` ordered series manifest attributes |
-| `ome_geometry.schema.json` | Linked TIFF image-coordinate record: `omeify.geometry/1` |
+| `ome_geometry.schema.json` | Linked TIFF records for located images (`omeify.geometry/1`) or pyramid sampling alone (`omeify.sampling/1`) |
 | `calibration.schema.json` | Deterministic calibration comparison: version `1.0` |
 | `report_common.schema.json` | Shared definitions used by operation reports |
 | `miti_ome_tiff_header.schema.json` | The generated image-header profile, not dataset-level MITI certification |
@@ -407,6 +407,10 @@ unresolved metadata dependencies. The generated OME-XML in the operation report
 contains the retained ROI content and should be reviewed before sharing.
 
 `metadata_minimization=true` records application of the construction policy.
+For pyramids without a physical origin, the inspection report lists the
+supplemental sampling annotation under `extra_metadata`. Its presence leaves
+the MITI minimum-header verdict unchanged.
+
 A MITI minimum-header pass permits additional OME metadata and reports it
 separately; it is not a minimization certificate. A canonical Zarr attribute
 profile match is not a whole-store privacy audit. Neither replaces independent

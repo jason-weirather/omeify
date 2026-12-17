@@ -344,9 +344,11 @@ def test_ome_tiff_reader_reads_interleaved_rgb_regions(tmp_path: Path) -> None:
         )
 
 
+@pytest.mark.parametrize("pyramid_levels", [0, 1])
 def test_public_ome_tiff_writer_emits_miti_profiled_multichannel_output(
     image_factory,
     tmp_path: Path,
+    pyramid_levels: int,
 ) -> None:
     output = tmp_path / "writer.ome.tif"
     data = np.arange(3 * 25 * 33, dtype=np.uint16).reshape(3, 25, 33)
@@ -355,7 +357,7 @@ def test_public_ome_tiff_writer_emits_miti_profiled_multichannel_output(
         output,
         compression='Uncompressed',
         tile_size=16,
-        pyramid_levels=1,
+        pyramid_levels=pyramid_levels,
     ).write(image_factory(
         data,
         kind='multichannel',
@@ -369,7 +371,10 @@ def test_public_ome_tiff_writer_emits_miti_profiled_multichannel_output(
     assessment = TiffInspector(output).report["ome"]["miti"]
     assert assessment["status"] == "pass"
     assert assessment["missing_fields"] == []
-    assert assessment["extra_metadata"] == []
+    # The inspection report lists supplemental annotations independently
+    # of the minimum-profile verdict. Only a pyramid needs a sampling record.
+    expected = ["OME/StructuredAnnotations[0]/MapAnnotation[1]"] if pyramid_levels else []
+    assert assessment["extra_metadata"] == expected
 
     with OMETiffReader(output) as image:
         assert image.channel_count == 3

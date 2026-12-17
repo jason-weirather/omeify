@@ -545,7 +545,7 @@ compression, and content can differ, but the construction is predictable.
 
 | Aspect | Omeify's output contract |
 |---|---|
-| Container | Self-contained, little-endian BigTIFF with OME 2016-06 XML. Explicit image origins use a linked, controlled geometry annotation. |
+| Container | Self-contained, little-endian BigTIFF with OME 2016-06 XML. Linked annotations preserve pyramid sampling even when the physical image origin is unknown. |
 | Image layout | Grayscale (`YX`), multiplex channel stacks (`CYX`), or interleaved RGB (`YXS`). RGB is three samples within one logical channel, not three fluorescence channels. |
 | Pixel types | Scalar images support 8-, 16-, and 32-bit signed or unsigned integers and 32- or 64-bit floats. RGB requires `uint8`. |
 | Pixel values | `convert` preserves scalar dtype and intensity scale; RGB is mapped to sRGB, which can change color samples. Lossless encoding retains output values; JPEG is lossy. `mutate` makes requested numerical changes. |

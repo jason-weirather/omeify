@@ -6,7 +6,6 @@ only while the existing verified, regional multi-series writer consumes it.
 """
 from __future__ import annotations
 
-import math
 from collections.abc import Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -61,17 +60,9 @@ def _source_downsample(reader: OMETiffReader) -> str:
     labels. In the absence of an Omeify geometry record, nearest-neighbor avoids
     averaging unknown integer IDs. RGB/other intensity images use ordinary mean.
     """
-    levels = reader.levels
-    if reader.origin_yx is not None and len(levels) > 1:
-        level = levels[1]
-        if level.downsample_yx is not None and level.offset_yx is not None:
-            offsets = tuple(float(v) for v in level.offset_yx)
-            nearest = tuple((1.0 - float(v)) / 2.0 for v in level.downsample_yx)
-            if all(math.isclose(a, b, rel_tol=0, abs_tol=1e-9)
-                   for a, b in zip(offsets, nearest, strict=True)):
-                return "nearest"
-            if all(math.isclose(v, 0.0, rel_tol=0, abs_tol=1e-9) for v in offsets):
-                return "mean"
+    method = reader._file_source.pyramid_method
+    if method is not None and len(reader.levels) > 1:
+        return method
     if (reader.channel_count == 1 and reader.image_type != "rgb"
             and np.issubdtype(reader.dtype, np.integer)):
         return "nearest"

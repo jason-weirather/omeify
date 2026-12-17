@@ -10,7 +10,7 @@ import numpy as np
 
 from ._spatial_views import SpatialSource, plan_for
 from .channel import Channel
-from .formats import InputFormat, check_image_type
+from .formats import InputFormat, SourceSelection, check_image_type
 from .image_metadata import ImageLevel, ImageMetadata, integer
 from .image_source import ChannelSelection, ImageSource
 from .pixel_size import PixelSize
@@ -53,6 +53,18 @@ class Image:
         """Optional immutable source-plane selection; never a mutable navigation cursor."""
         self._ensure_open()
         return getattr(self._source, "plane_selection", None)
+
+    @property
+    def source_selection(self) -> SourceSelection | None:
+        """Original file selectors, or None for an array or untraceable view.
+
+        Metadata and spatial views keep the parent selection. Inspect the working
+        transform and raster separately before reopening the parent as a full image.
+        """
+        self._ensure_open()
+        if hasattr(self._source, "_source_selection"):
+            return self._source._source_selection
+        return SourceSelection._from_source(self._source, self.plane_selection)
 
     @property
     def axes(self) -> str:

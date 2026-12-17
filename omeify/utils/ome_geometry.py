@@ -1,10 +1,9 @@
 """A small, linked OME annotation for derived image coordinates, not stage positions.
 
 OME-XML has no general intrinsic-raster transform. This supplemental annotation
-preserves the origin of a selected NGFF image through OME-TIFF without pretending
-that a local coordinate is an acquisition-stage measurement. Generic OME readers
-still see an ordinary calibrated image; readers ignoring the annotation do not
-recover its nonlocal origin.
+preserves the phase of a rebuilt pyramid even when the physical origin is
+unknown. A distinct namespace for sampling alone keeps the existing geometry
+contract strict. Neither record asserts an acquisition-stage measurement.
 """
 from __future__ import annotations
 
@@ -19,17 +18,25 @@ from omeify.reports import validate_report
 
 NAMESPACE = "https://github.com/jason-weirather/omeify/ns/geometry/1"
 RECORD_SCHEMA = "omeify.geometry/1"
+SAMPLING_SCHEMA = "omeify.sampling/1"
+_NAMESPACES = {
+    RECORD_SCHEMA: NAMESPACE,
+    SAMPLING_SCHEMA: "https://github.com/jason-weirather/omeify/ns/sampling/1",
+}
 
 
 def _tag(root, name):
     return f"{{{etree.QName(root).namespace}}}{name}"
 
 
-def record_for_spec(spec):
+def record_for_spec(spec, *, pyramid=False):
     if getattr(spec, "origin_yx", None) is None:
-        return None
-    record = {"schema": RECORD_SCHEMA, "origin_yx_um": list(spec.origin_yx),
-              "pyramid_method": spec.pyramid_method}
+        if not pyramid:
+            return None
+        record = {"schema": SAMPLING_SCHEMA, "pyramid_method": spec.pyramid_method}
+    else:
+        record = {"schema": RECORD_SCHEMA, "origin_yx_um": list(spec.origin_yx),
+                  "pyramid_method": spec.pyramid_method}
     _validate_record(record)
     return record
 
@@ -37,7 +44,7 @@ def record_for_spec(spec):
 def _validate_record(record):
     validate_report(record, "ome_geometry.schema.json")
     try:
-        finite = all(math.isfinite(v) for v in record["origin_yx_um"])
+        finite = all(math.isfinite(v) for v in record.get("origin_yx_um", ()))
     except OverflowError:
         finite = False
     if not finite:
@@ -55,9 +62,11 @@ def _unique_keys(pairs):
     return result
 
 
-def attach_geometry(root, images: Sequence, specs: Sequence) -> None:
-    for i, (image, spec) in enumerate(zip(images, specs, strict=True)):
-        record = record_for_spec(spec)
+def attach_geometry(root, images: Sequence, specs: Sequence, *, pyramids=None) -> None:
+    if pyramids is None:
+        pyramids = [False] * len(specs)
+    for i, (image, spec, pyramid) in enumerate(zip(images, specs, pyramids, strict=True)):
+        record = record_for_spec(spec, pyramid=pyramid)
         if record is None:
             continue
         structured = root.find(_tag(root, "StructuredAnnotations"))
@@ -65,7 +74,7 @@ def attach_geometry(root, images: Sequence, specs: Sequence) -> None:
             structured = etree.SubElement(root, _tag(root, "StructuredAnnotations"))
         identifier = f"Annotation:Geometry:{i}"
         annotation = etree.SubElement(structured, _tag(root, "MapAnnotation"),
-                                      ID=identifier, Namespace=NAMESPACE)
+                                      ID=identifier, Namespace=_NAMESPACES[record["schema"]])
         value = etree.SubElement(annotation, _tag(root, "Value"))
         entry = etree.SubElement(value, _tag(root, "M"), K="geometry")
         entry.text = json.dumps(record, allow_nan=False, separators=(",", ":"))
@@ -74,8 +83,10 @@ def attach_geometry(root, images: Sequence, specs: Sequence) -> None:
 
 def read_geometry(root, image):
     references = {n.get("ID") for n in image.findall(_tag(root, "AnnotationRef"))}
-    matches = [n for n in root.findall(f"{_tag(root, 'StructuredAnnotations')}/{_tag(root, 'MapAnnotation')}")
-               if n.get("ID") in references and n.get("Namespace") == NAMESPACE]
+    path = f"{_tag(root, 'StructuredAnnotations')}/{_tag(root, 'MapAnnotation')}"
+    annotations = root.findall(path)
+    matches = [n for n in annotations
+               if n.get("ID") in references and n.get("Namespace") in _NAMESPACES.values()]
     if not matches:
         return None
     if len(matches) != 1:
@@ -91,6 +102,8 @@ def read_geometry(root, image):
     except ValueError as exc:
         raise ValueError("Malformed image-coordinate JSON") from exc
     _validate_record(record)
+    if matches[0].get("Namespace") != _NAMESPACES[record["schema"]]:
+        raise ValueError("Image-coordinate annotation namespace and schema disagree")
     return record
 
 
@@ -102,14 +115,17 @@ def calibrated_levels(levels, record):
     if base.pixel_size is None:
         raise ValueError("Image coordinates require physical calibration")
     size = base.pixel_size.converted_to("µm")
-    origin = tuple(record["origin_yx_um"])
+    origin = record.get("origin_yx_um")
     result = []
     for item in levels:
         if item.downsample_yx is None:
             raise ValueError("Image-coordinate annotation requires calibrated pyramid levels")
         factors = item.downsample_yx
-        offset = (0., 0.) if record["pyramid_method"] == "mean" else tuple((1 - s) / 2 for s in factors)
-        centers = tuple(origin[j] + (offset[j] + (factors[j] - 1) / 2) * (size.y, size.x)[j]
-                        for j in range(2))
+        offset = ((0., 0.) if record["pyramid_method"] == "mean"
+                  else tuple((1 - s) / 2 for s in factors))
+        centers = None
+        if origin is not None:
+            centers = tuple(origin[j] + (offset[j] + (factors[j] - 1) / 2) * (size.y, size.x)[j]
+                            for j in range(2))
         result.append(replace(item, offset_yx=offset, origin_yx=centers))
     return tuple(result)

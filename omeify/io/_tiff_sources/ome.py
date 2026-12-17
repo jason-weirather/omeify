@@ -37,6 +37,7 @@ class OMESource(TiffSource):
         cache_bytes=DEFAULT_CACHE_BYTES, _allow_default_selection=False,
     ) -> None:
         super().__init__(path, series=series, cache_bytes=cache_bytes)
+        self.pyramid_method: str | None = None
         self._labels = labels
         self._background_label = background_label
         # Implicit singleton indices apply only to the current open session.
@@ -259,6 +260,7 @@ class OMESource(TiffSource):
             if not recovered_issues:
                 levels = self._infer_subifd_sampling(levels)
         levels = calibrated_levels(levels, geometry)
+        self.pyramid_method = None if geometry is None else geometry["pyramid_method"]
         levels = self._assess_levels(levels, recovered_issues=recovered_issues)
         profile = pages[0].iccprofile if kind == "rgb" else None
         return ImageMetadata(

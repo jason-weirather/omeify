@@ -890,3 +890,18 @@ Before upgrading downstream tools, search their call sites for the removed APIs
 in the table above. Migrate callers and dependency bounds together rather than
 adding shims here. Enabling file-free workflows also requires keeping the Image
 open for every stage that rereads it; changing a writer call alone is not enough.
+
+### Saving the selected observation
+
+An open file image or an ordinary dataset plane exposes an immutable
+`image.source_selection` with the resolved `input_format`, `series`, `group`,
+`z`, `t` and dataset `native_level`. A metadata or spatial view preserves
+that parent selection. It contains no file path, credentials or session ID.
+It can be saved after the image closes. Arrays and derived selections
+without a direct file mapping, including reindexed dataset subsets, return
+`None`. Never substitute a default series when the selection is unknown.
+
+These fields locate an observation. Keep pixel interpretation, channel
+mapping, working-grid operations and calibration overrides separately.
+A cropped or resampled view still needs its own reconstruction. A nonzero
+`native_level` must be supplied to `dataset.plane` on replay.

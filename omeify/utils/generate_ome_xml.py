@@ -192,7 +192,7 @@ def generate_ome_xml(
         output_byteorder=output_byteorder,
         remove_image_names=True,
     )
-    attach_geometry(root, image_elements, (tiff_features,))
+    attach_geometry(root, image_elements, (tiff_features,), pyramids=(len(level_shapes) > 1,))
     attach_stack_geometry(root, image_elements, (tiff_features,))
     if preserved_rois is not None:
         preserved_rois.require_matching_geometry(tiff_features)
@@ -249,7 +249,8 @@ def generate_multi_series_ome_xml(
         output_byteorder=output_byteorder,
         remove_image_names=False,
     )
-    attach_geometry(root, image_elements, [spec for _, spec, _ in normalized])
+    attach_geometry(root, image_elements, [spec for _, spec, _ in normalized],
+                    pyramids=[len(shapes) > 1 for _, _, shapes in normalized])
     attach_stack_geometry(root, image_elements, [spec for _, spec, _ in normalized])
     if provenance_json is not None:
         if not isinstance(provenance_json, str) or not provenance_json:

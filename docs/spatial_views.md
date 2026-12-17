@@ -176,6 +176,13 @@ Additional keyword arguments govern how samples are obtained.
   may have been filtered or compressed differently from the native data.
   [Best-level selection](image_sources.md#choose-a-physical-resolution)
   checks spacing alone, so its result can differ from the decoder choice.
+- For OME-TIFF labels on a native-based view, automatic resampling reads the
+  native raster to preserve the exact nearest ID at each requested center.
+  This can increase I/O. A stored nearest reduction takes every other native
+  pixel starting at index zero. At 2× its first center is half a native
+  pixel above and to the left of the first center on a new half-scale grid.
+  Use `image.at_level(1)` to access that stored grid directly. An explicit
+  `source_level` still requires a grid that covers the requested field.
 - `allow_upscale=True` permits enlargement beyond source detail. Set it to
   `False` to reject enlargement on either axis relative to the chosen source.
   Moving from an overview to available finer data is still allowed.
