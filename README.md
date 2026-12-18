@@ -222,12 +222,13 @@ Each command has a distinct job:
 | `omeify inspect` | Inspect image metadata or GeoJSON annotations. Check crop bounds against an image without decoding pixels. |
 | `omeify convert` | Reconstruct the selected image/series in OME-TIFF or OME-Zarr; preserve its Z/T extent and scalar intensity scale by default. |
 | `omeify crop` | Export pixel-coordinate rectangles or GeoJSON regions, optionally selecting/relabeling channels. |
+| `omeify append-rgb` | Add an aligned color image to a scalar panel as three more channels in the same image. |
 | `omeify extract-rgb` | Reconstruct a real RGB image from three named scalar channels, with explicit bit-depth/background policies. |
 | `omeify concat` | Combine selected, optionally renamed **OME-TIFF image series** in a chosen order. |
 | `omeify mutate` | Intentionally change floating-point image values or float32 precision, with a report. |
 | `omeify version` | Show the package version; `--json` also reports image-I/O dependency versions. |
 
-`convert`, `crop`, `extract-rgb`, and `mutate` can write either output format with
+`convert`, `crop`, `append-rgb`, `extract-rgb`, and `mutate` can write either output format with
 `--output-format ome_tiff|ome_zarr`. `concat` writes OME-TIFF only.
 
 OME ROI annotations are **omitted by default** in `convert` and `mutate`, keeping
@@ -497,6 +498,34 @@ coordinates. OME-TIFF retains ROI series names and omits the crop JSON.
 RGB is one indivisible logical channel, not three
 separate color planes. See the [cropping guide](docs/regions.md).
 
+### Append registered H&E to a fluorescence panel
+
+Use the registered **color** H&E on the mIF pixel grid. The two images must
+have the same width, height and physical pixel sizes. Check the registration
+before appending. Omeify reads corresponding tiles without resampling.
+
+```bash
+omeify append-rgb panel.ome.tif he.registered.ome.tif -o panel.with-he.ome.tif \
+  --output-json panel.with-he.json
+omeify extract-rgb panel.with-he.ome.tif -o he.recovered.ome.tif --encoding native
+```
+
+The new image keeps the panel dtype and all original level-zero values
+and channel names in order. The final three channels are `RED`, `GREEN` and
+`BLUE`. Use `--red HE_R --green HE_G --blue HE_B` on both commands to choose
+different names. The writer rebuilds the pyramid from the combined image.
+
+Choose the same `--encoding` on both commands. Only the appended colors change.
+
+| Encoding | Where the RGB bytes go | Example for 128 |
+|---|---|---|
+| `native` (append default) | 0–255, including on uint16 and float32 panels | 128 or 128.0 |
+| `uint16` | 0–65535, on panels that can represent the full range | 32896 |
+| `unit` | 0–1, on floating-point panels | ≈0.502 |
+
+See the [command reference](docs/reference.md#omeify-append-rgb) for
+supported dtypes, color profile handling, and Python examples.
+
 ### Recover an RGB image from separate color channels
 
 Some multiplex OME-TIFFs store a displayed RGB image as three independent
@@ -510,13 +539,13 @@ omeify extract-rgb multiplex.ome.tiff -o recovered.he.ome.tiff --name "H&E"
 omeify extract-rgb multiplex.ome.tiff --probe
 ```
 
-For uint16 input, `--encoding auto` (default) takes the high byte. This
-reverses both `value8*256` and `value8*257` expansions, but can discard real
-16-bit precision. Choose `--encoding rounded` for continuous full-range
-uint16 data or `low-byte` when values are entirely 0..255. uint8 channels
-are copied directly. By default, all-zero RGB triples remain black;
-`--background white` explicitly replaces only those triples with white. This
-optional fill is **not** tissue detection.
+The extraction default, `--encoding auto`, expects integer values in 0–255.
+For uint16 panels it first checks the three chosen channels. If any sample
+exceeds 255 it takes the high byte across the entire image, reversing both
+×256 and ×257 expansions. Specify `native` to skip that scan for known
+0–255 data, or `high-byte` to force the legacy behavior. On floating-point
+panels, specify `unit` or `uint16` explicitly for scaled values.
+All-zero RGB triples stay black unless you choose `--background white`.
 
 The output uses **lossless Deflate** and Omeify's automatic RGB SubIFD pyramid
 (512-pixel tiles) by default. For smaller, lossy H&E files, select the same

@@ -13,6 +13,13 @@ report's `schema` identifier.
 | `omeify.convert/3`, `omeify.mutate/3` | `options.input_format` | `input_file.image_type` |
 | `omeify.dataset_operation/2` | `input.input_format` | `input.image_type` |
 | `omeify.crop/8`, `omeify.extract_rgb/2` | `input_format` | `image_type` |
+| `omeify.append_rgb/1` | `input_format`, `rgb_input_format` | `image_type`, `rgb_image_type` |
+
+The append report records the panel and RGB selections, the original channel
+count, the storage encoding, and each appended channel's name and zero-based
+output index. Reuse those names and the encoding for extraction. The flag
+`rgb_has_icc_profile` records the presence of a source profile. The scalar
+panel does not embed that profile.
 
 For RGB extraction, `image_type` is `multichannel` because the input contains
 separate intensity channels. The output is RGB. For 2D conversion and
@@ -58,8 +65,8 @@ OME-Zarr has its own storage and inspection records, not fabricated TIFF IFDs.
 are validated by packaged schemas. The convert and mutate reports select the
 appropriate TIFF or Zarr output/verification variant. The crop report supports
 polygon geometry and source-to-output channel identities. Zarr collections
-embed version 3 crop provenance. RGB reconstruction has an independent, versioned
-report (`omeify.extract_rgb/2`) referencing the verified single-image writer.
+embed version 3 crop provenance. Both RGB operations reference the verified
+single-image writer in their reports.
 `miti_header` is null for Zarr, never a false claim of TIFF-header compliance.
 Input Zarr `size_bytes` is null: discovery does not traverse an entire store to
 measure it. Source selectors and physical origins are explicit. A source store
@@ -130,7 +137,7 @@ for detail levels, payload exclusions and Python examples.
 
 ## CLI presentation
 
-These rules apply equally to `convert`, `concat`, `mutate`, `crop`, and `extract-rgb`:
+These rules apply to `convert`, `concat`, `mutate`, `crop`, `append-rgb` and `extract-rgb`.
 
 | Selection | Output |
 |---|---|
@@ -216,6 +223,7 @@ References resolve against packaged resources, never by fetching their `$id` URL
 | `conversion_report.schema.json` | Conversion: `omeify.convert/3` |
 | `mutation_report.schema.json` | Integer or float32 precision mutation: `omeify.mutate/3` |
 | `crop_report.schema.json` | Crop export, including nested writer reports: `omeify.crop/8` |
+| `rgb_append_report.schema.json` | Registered RGB added to a scalar panel (`omeify.append_rgb/1`) |
 | `rgb_extraction_report.schema.json` | RGB plane reconstruction with explicit conversion policy: `omeify.extract_rgb/2` |
 | `crop_provenance.schema.json` | Zarr collection and explicit crop provenance: `omeify.crop_provenance/3` |
 | `geojson_inspection.schema.json` | Annotation inventory and optional grid check (`omeify.geojson_inspect/1`) |

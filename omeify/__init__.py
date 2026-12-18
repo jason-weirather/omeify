@@ -35,6 +35,7 @@ from .io.formats import INPUT_SELECTIONS, SourceSelection
 from .io.source_reader import open_image
 from .mutation import mutate
 from .ndpi_inspection import NdpisInspector
+from .rgb_appending import append_rgb
 from .rgb_extraction import extract_rgb, probe_rgb
 from .zarr_inspection import ZarrInspector
 
@@ -73,6 +74,7 @@ __all__ = [
     "crop",
     "get_version_info",
     "mutate",
+    "append_rgb",
     "extract_rgb",
     "probe_rgb",
     "ImageDataset",

@@ -11,11 +11,11 @@ import tifffile
 from click.testing import CliRunner
 
 from omeify import MultichannelImage, PixelSize, RGBImage, extract_rgb, probe_rgb
-from omeify.io import OMETiffReader
 from omeify.cli import main
-from omeify.rgb_extraction import _open_rgb_source, decode_rgb
+from omeify.io import OMETiffReader
 from omeify.reports import complete_report, validate_report
-
+from omeify.rgb_encoding import encode_rgb
+from omeify.rgb_extraction import _open_rgb_source, decode_rgb
 
 SIZE = PixelSize(.32619, .32619, "µm")
 
@@ -98,8 +98,101 @@ def test_rounding_and_low_byte_are_deliberate_not_modulo():
     plain = safe.astype(np.uint8)
     np.testing.assert_array_equal(decode_rgb(plain, encoding="native", background="keep"),
                                   [[[255, 18, 10]]])
-    with pytest.raises(ValueError):
-        decode_rgb(safe, encoding="native")
+    np.testing.assert_array_equal(decode_rgb(safe, encoding="native"), [[[255, 18, 10]]])
+    with pytest.raises(ValueError, match="<= 255"):
+        decode_rgb(continuous, encoding="native")
+
+
+@pytest.mark.parametrize("encoding,dtypes", [
+    ("native", ("uint8", "uint16", "uint32", "int16", "int32", "float32", "float64")),
+    ("uint16", ("uint16", "uint32", "int32", "float32", "float64")),
+    ("unit", ("float32", "float64")),
+])
+def test_storage_ranges_recover_every_byte(encoding, dtypes):
+    ramp = np.arange(256, dtype="uint8").reshape(16, 16)
+    samples = np.stack([ramp, ramp.T, 255 - ramp])
+    for dtype in dtypes:
+        stored = encode_rgb(samples, dtype=np.dtype(dtype), encoding=encoding)
+        assert stored.dtype.name == dtype
+        np.testing.assert_array_equal(
+            decode_rgb(stored, encoding=encoding), np.moveaxis(samples, 0, -1)
+        )
+
+
+@pytest.mark.parametrize("encoding,value", [
+    ("native", 1.5), ("native", 256), ("native", -1), ("native", np.nan),
+    ("uint16", -1), ("uint16", 65536), ("uint16", np.inf),
+    ("unit", -0.01), ("unit", 1.01), ("unit", -np.inf), ("unit", np.nan),
+])
+def test_invalid_rgb_values_never_clip_or_wrap(encoding, value):
+    samples = np.zeros((3, 4, 7), dtype=np.float32)
+    samples[2, -1, -1] = value
+    with pytest.raises(ValueError, match=encoding):
+        decode_rgb(samples, encoding=encoding)
+
+
+def test_explicit_range_rounds_to_nearest_byte_and_keeps_true_black_distinct():
+    samples = np.array([[[0, 0.5]], [[0, 0.001]], [[0, 1]]], dtype=np.float64)
+    for encoding, scale in (("unit", 1), ("uint16", 65535)):
+        pixels = decode_rgb(samples * scale, encoding=encoding, background="white")
+        np.testing.assert_array_equal(pixels, [[[255, 255, 255], [128, 0, 255]]])
+
+
+def test_invalid_float_auto_preserves_previous_output_and_suggests_range(tmp_path):
+    path = tmp_path / "float.ome.tiff"
+    values = np.full((3, 64, 128), 128, dtype=np.float32)
+    values[2, -1, -1] = 0.25
+    tifffile.imwrite(path, values, ome=True, photometric="minisblack", metadata={
+        "axes": "CYX", "Channel": {"Name": ["RED", "GREEN", "BLUE"]},
+        "PhysicalSizeX": 0.5, "PhysicalSizeY": 0.5,
+    })
+    dest = tmp_path / "he.ome.tiff"
+    dest.write_bytes(b"previous")
+    with pytest.raises(ValueError, match="native.*unit"):
+        extract_rgb(path, dest, tile_size=16, pyramid_levels=1, max_workers=1, overwrite=True)
+    assert dest.read_bytes() == b"previous"
+
+
+@pytest.mark.parametrize("sentinel,expected", [
+    (None, "native"), (0, "high-byte"), (-1, "high-byte"),
+])
+def test_auto_uint16_selects_one_encoding_for_the_entire_slide(sentinel, expected):
+    # A bright marker must not affect RGB, even when its values exceed 255.
+    planes = np.full((4, 9, 3073), 170, dtype=np.uint16)
+    planes[0] = 60000
+    if sentinel is not None:
+        planes[2, 0, sentinel] = 256
+    with MultichannelImage.from_array(
+        planes, axes="CYX", pixel_size=SIZE, channel_names=("DAPI", "BLUE", "RED", "GREEN"),
+    ) as parent:
+        parent.read_region = Mock(wraps=parent.read_region)
+        rgb, _, encoding = _open_rgb_source(
+            parent, red="RED", green="GREEN", blue="BLUE", encoding="auto",
+            background="keep", name="RGB", pixel_size=None,
+        )
+        assert encoding == expected
+        scans = parent.read_region.call_args_list
+        assert len(scans) == (1 if sentinel == 0 else 4)
+        for call in scans:
+            assert call.kwargs == {"level": 0, "channels": (2, 3, 1)}
+            y0, y1, x0, x1 = call.args
+            assert max(y1 - y0, x1 - x0) <= 1024
+        with rgb:
+            pixels = rgb.read_region(0, 1, 1, 2)
+            np.testing.assert_array_equal(pixels, 170 if expected == "native" else 0)
+
+
+def test_explicit_native_skips_uint16_auto_scan():
+    with MultichannelImage.from_array(
+        np.zeros((3, 5, 9), dtype=np.uint16), axes="CYX",
+        pixel_size=SIZE, channel_names=("RED", "GREEN", "BLUE"),
+    ) as parent:
+        parent.read_region = Mock(wraps=parent.read_region)
+        _open_rgb_source(
+            parent, red="RED", green="GREEN", blue="BLUE", encoding="native",
+            background="keep", name="RGB", pixel_size=None,
+        )
+        parent.read_region.assert_not_called()
 
 
 def test_lazy_recovery_keeps_parent_open_and_preserves_calibration():
@@ -156,6 +249,22 @@ def test_probe_reports_byte_repeat_not_conclusive(source_file):
     assert report["samples_examined"] > 0
     assert [c["index"] for c in report["channels"]] == [3, 5, 1]
     assert all(c["byte_repeated_fraction"] == 1. for c in report["channels"])
+
+
+def test_float_probe_keeps_fractional_samples_and_stays_bounded(tmp_path):
+    path = tmp_path / "float.ome.tiff"
+    values = np.full((3, 201, 305), 0.25, dtype=np.float32)
+    values[:, 0, ::2] = 0.75
+    tifffile.imwrite(path, values, ome=True, photometric="minisblack", metadata={
+        "axes": "CYX", "Channel": {"Name": ["RED", "GREEN", "BLUE"]},
+        "PhysicalSizeX": 0.5, "PhysicalSizeY": 0.5,
+    })
+    report = probe_rgb(path)
+    assert report["samples_examined"] == 5 * 96 * 96
+    for entry in report["channels"]:
+        assert entry["minimum"] == entry["median"] == 0.25
+        assert entry["maximum"] == 0.75
+        assert "byte_repeated_fraction" not in entry
 
 
 def _single_writer_fixture(path: Path, rgb: RGBImage) -> dict:
@@ -315,7 +424,8 @@ def test_cli_probe_and_options(source_file, monkeypatch):
     assert "[default: keep]" in " ".join(result.output.split())
 
     out = input_path.parent / "result.ome.tiff"
-    report = {"schema": "omeify.extract_rgb/2", "writer_report": {
+    report = {"schema": "omeify.extract_rgb/2", "encoding": "high-byte", "writer_report": {
+        "output_file": {"lossless_compression": True},
         "pyramid": {"subresolution_count": 6}, "options": {"compression": "Deflate"}}}
     operation = Mock(return_value=report)
     monkeypatch.setattr("omeify.cli.extract_rgb", operation)
@@ -324,6 +434,7 @@ def test_cli_probe_and_options(source_file, monkeypatch):
                                   "--name", "H&E", "--no-overwrite"])
     assert result.exit_code == 0, result.output
     assert "6 reduced levels" in result.output
+    assert "high-byte" in result.output and "Deflate lossless" in result.output
     assert operation.call_args.kwargs["red"] == 3
     assert operation.call_args.kwargs["green"] == 5
     assert operation.call_args.kwargs["blue"] == "BLUE"
@@ -331,10 +442,13 @@ def test_cli_probe_and_options(source_file, monkeypatch):
     assert operation.call_args.kwargs["background"] == "keep"
     assert operation.call_args.kwargs["jpeg_quality"] == 90
     assert operation.call_args.kwargs["jpeg_subsampling"] == "422"
+    report["writer_report"]["output_file"]["lossless_compression"] = False
+    report["writer_report"]["options"]["compression"] = "JPEG"
     result = runner.invoke(main, ["extract-rgb", str(input_path), "-o", str(out),
                                   "--background", "white", "--compression", "JPEG",
                                   "--jpeg-quality", "93", "--jpeg-subsampling", "444"])
     assert result.exit_code == 0, result.output
+    assert "JPEG lossy" in result.output
     assert operation.call_args.kwargs["background"] == "white"
     assert operation.call_args.kwargs["compression"] == "JPEG"
     assert operation.call_args.kwargs["jpeg_quality"] == 93

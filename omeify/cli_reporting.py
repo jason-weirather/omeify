@@ -34,12 +34,18 @@ def completion_summary(report: Mapping[str, Any], output_path: Path) -> str:
         outputs = report["outputs"]
         count = sum(len(item["regions"]) for item in outputs)
         return f"Wrote {count} region(s) in {len(outputs)} file(s) | sampled verification passed"
+    if report.get("schema") == "omeify.append_rgb/1":
+        summary = completion_summary(report["writer_report"], output_path)
+        return summary + (
+            f" | {report['source_channel_count']} + 3 channels | RGB {report['encoding']}"
+        )
     if report.get("schema") == "omeify.extract_rgb/2":
         write = report["writer_report"]
+        fidelity = "lossless" if write["output_file"]["lossless_compression"] else "lossy"
         return escape_terminal(
-            f"Wrote {output_path} | uint8 RGB | "
+            f"Wrote {output_path} | uint8 RGB | {report['encoding']} | "
             f"{write['pyramid']['subresolution_count']} reduced levels | "
-            f"{write['options']['compression']} lossless | sampled verification passed"
+            f"{write['options']['compression']} {fidelity} | sampled verification passed"
         )
     fields = [f"Wrote {output_path}"]
     if "series" in report and "series_count" in report.get("output_file", {}):

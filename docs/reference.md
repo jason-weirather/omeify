@@ -450,6 +450,7 @@ omeify convert   Normalize a supported source into OME-TIFF or OME-Zarr
 omeify concat    Combine explicitly selected OME-TIFF Images into one OME-TIFF
 omeify mutate    Create an explicitly pixel-mutated OME-TIFF or OME-Zarr
 omeify crop      Export rectangles into an ordered OME image collection
+omeify append-rgb   Add registered RGB samples as three scalar channels to a panel
 omeify extract-rgb  Recover uint8 interleaved RGB from three scalar color channels
 omeify inspect   Inspect images or GeoJSON and check crop extents against an image
 omeify version   Show package and dependency versions
@@ -842,7 +843,64 @@ Python `crop(..., channels=["DAPI", (2, "CD8a")])` uses exact names for strings,
 zero-based integers for indices, and `(source, output_name)` pairs for explicit
 one-channel renames. Alternatively, `rename_channels={2: "CD8a"}` and
 `rename_channels_by="index"` apply the same global mapping as conversion. RGB and
-labels each remain one logical channel; they cannot be split into scalar samples.
+labels each remain one logical channel during cropping.
+
+### `omeify append-rgb`
+
+Pass the scalar panel first and an already registered uint8 RGB image second.
+Use the color H&E warped onto the panel's grid. A grayscale alignment signal
+or a colored QC overlay cannot supply the original H&E colors.
+
+```bash
+omeify append-rgb panel.ome.tif he.registered.ome.tif -o mixed.ome.tif \
+  --output-json mixed.append.json
+omeify extract-rgb mixed.ome.tif -o he.recovered.ome.tif --encoding native
+```
+
+The output is one `CYX` image with the panel's dtype, calibration and original
+channels in order, followed by `RED`, `GREEN` and `BLUE`. Use `--red HE_R`,
+`--green HE_G` and `--blue HE_B` on both commands to choose different names.
+The new names must be distinct and unused. Use `concat` to keep separate images
+in a multi-series file.
+
+Choose the same `--encoding` on both commands. The setting affects only
+the three color channels. For example, the default stores 127 as 127.0
+on a float32 panel, independent of the fluorescence intensity range.
+
+| Encoding | Stored sample for byte `b` | Panel dtype | Recovery |
+|---|---|---|---|
+| `native` (append default) | `b` (0–255) | uint8, uint16, uint32, int16, int32, float32, float64 | Exact integer in 0–255 |
+| `uint16` | `b × 257` (0–65535) | uint16, uint32, int32, float32, float64 | Divide by 257 and round |
+| `unit` | `b / 255` (0–1) | float32, float64 | Multiply by 255 and round |
+
+Both inputs need matching Y/X dimensions and physical pixel sizes. When both
+origins are known, they must also agree. Check registration separately.
+Omeify reads matching regions without resampling.
+Select one 2D plane per input. Use `--input-format`, `--series`, `--group`,
+`--z-index` and `--t-index` for the panel and `--rgb-input-format`, `--rgb-series`,
+`--rgb-group`, `--rgb-z-index` and `--rgb-t-index` for the RGB image.
+The writer defaults to lossless LZW for OME-TIFF and Zstd for OME-Zarr.
+It rebuilds the pyramid from the combined base image. Use
+`--pyramid-levels 0` for base resolution alone.
+
+`append-rgb` uses the decoded RGB samples directly. Scalar channels cannot
+carry an RGB ICC profile. The report records `rgb_has_icc_profile`, and
+`extract-rgb` treats the recovered samples as sRGB. For a slide with a
+different color space, use `convert` with lossless compression to produce
+sRGB before appending if you want to preserve the displayed colors.
+
+This Python example stores colors in 0–1 on a float32 panel and recovers
+the original 8-bit samples.
+
+```python
+from omeify import append_rgb, extract_rgb
+
+colors = dict(red="HE_R", green="HE_G", blue="HE_B", encoding="unit")
+report = append_rgb(
+    "panel.float32.ome.tif", "he.registered.ome.tif", "mixed.ome.tif", **colors
+)
+extract_rgb("mixed.ome.tif", "he.recovered.ome.tif", **colors)
+```
 
 ### `omeify extract-rgb`
 
@@ -865,17 +923,24 @@ omeify extract-rgb mixed.ome.tiff -o recovered.ome.tiff --background white
 Channel names are exact and case-sensitive; `--red`, `--green`, and `--blue`
 accept source names, plain zero-based numeric indices, or `name:0` for a
 literally numeric name. Indices must identify distinct scalar channels.
-Use a `multichannel` source with at least three uint8 or uint16 scalar
+Use a `multichannel` source with at least three compatible scalar
 channels, for example a planar OME-TIFF, CZI, QPTIFF or NDPIS set. Source
 channels must already be registered. The command performs no alignment
 or color calibration.
 
-`--encoding auto` selects `high-byte` for uint16, and `native` for uint8.
-`high-byte` is `value >> 8`, an exact inverse of either x256 or x257
-8-bit expansion. `rounded` maps 0..65535 to 0..255 with nearest-integer
-rounding, and `low-byte` requires every processed value to be <=255. The
-mapping cannot recover genuine 16-bit color precision. Probe output examines
-five small windows, **not** the full slide, and cannot guarantee the encoding.
+The extraction default `--encoding auto` uses `native` for all supported
+dtypes except uint16, where it checks just the three selected channels at
+base resolution. Any value above 255 selects `high-byte` for the entire
+image. Otherwise it uses `native`. On large uint16 panels, specify the
+known encoding to skip this extra pass. For float panels with scaled colors,
+specify `unit` or `uint16` explicitly. Out-of-range or nonfinite samples
+fail validation. `native` also rejects fractional values.
+
+For older uint16 files, `high-byte` takes `value >> 8` and exactly reverses
+both ×256 and ×257 expansion. Select it explicitly for dark high-byte data
+whose values all fall below 256. `rounded` and `low-byte` are the uint16-only
+equivalents of `uint16` and `native`, respectively. `--probe` samples five
+small windows and cannot guarantee the encoding.
 
 By default, `--background keep` preserves all-zero source RGB triples as
 `(0,0,0)`. Opt-in `--background white` converts only those exact triples to

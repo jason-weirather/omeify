@@ -35,7 +35,9 @@ from omeify.mutation import mutate
 from omeify.ndpi_inspection import NdpisInspector
 from omeify.path_safety import atomic_write_text, check_output_path
 from omeify.regions import geojson_paths, group_outputs, parse_regions
-from omeify.rgb_extraction import extract_rgb, probe_rgb
+from omeify.rgb_appending import append_rgb
+from omeify.rgb_encoding import RGBStorage
+from omeify.rgb_extraction import RGBEncoding, extract_rgb, probe_rgb
 from omeify.terminal import escape_terminal
 from omeify.workflow import input_paths
 from omeify.zarr_inspection import ZarrInspector
@@ -245,7 +247,7 @@ def _pixel_size_override(
 )
 @click.pass_context
 def main(ctx: click.Context) -> None:
-    """Convert, crop, extract RGB, concatenate, mutate, and inspect OME images."""
+    """Convert, crop, append or extract RGB, concatenate, mutate, and inspect OME images."""
     if ctx.invoked_subcommand is None:
         click.echo(ctx.get_help())
 
@@ -1017,6 +1019,92 @@ def crop_command(
     )
 
 
+@main.command("append-rgb", context_settings=_CONTEXT_SETTINGS)
+@source_options(PLANAR_SELECTIONS)
+@output_options
+@click.argument("input_path", type=str, metavar="PANEL")
+@click.argument("rgb_path", type=str, metavar="RGB")
+@click.option("-o", "--output", "output_path", type=click.Path(path_type=Path), required=True,
+              help="Destination OME-TIFF file or new OME-Zarr directory.")
+@click.option("--rgb-input-format", type=click.Choice(INPUT_SELECTIONS), metavar="FORMAT",
+              default="auto", show_default=True, help="Detect RGB input format or select "
+              + ", ".join(name for name in INPUT_SELECTIONS if name != "auto") + ".")
+@click.option("--rgb-series", type=click.IntRange(min=0), default=0,
+              show_default=True, help="Zero-based series in the RGB image.")
+@click.option("--rgb-group", default="", help="Image group in the RGB OME-Zarr store.")
+@click.option("--rgb-z-index", "rgb_z", type=click.IntRange(min=0),
+              help="Zero-based Z plane or focus index in the RGB image.")
+@click.option("--rgb-t-index", "rgb_t", type=click.IntRange(min=0),
+              help="Zero-based time point in the RGB image.")
+@click.option("--red", default="RED", show_default=True, metavar="NAME",
+              help="Output channel name for red.")
+@click.option("--green", default="GREEN", show_default=True, metavar="NAME",
+              help="Output channel name for green.")
+@click.option("--blue", default="BLUE", show_default=True, metavar="NAME",
+              help="Output channel name for blue.")
+@click.option("--encoding", type=click.Choice(get_args(RGBStorage)),
+              default="native", show_default=True,
+              help="native keeps 0..255, uint16 multiplies by 257 for 0..65535, "
+                   "unit divides by 255 for 0..1 (floating panels only).")
+@click.option("--compression", default=None,
+              help="Lossless TIFF supports LZW (default), Deflate, ZSTD or Uncompressed. "
+                   "Zarr supports ZSTD (default), Gzip or Uncompressed.")
+@click.option("--tile-size", type=click.IntRange(min=16), help="Output tile edge.")
+@click.option("--pyramid-levels", type=click.IntRange(min=0),
+              help="Reduced resolution levels. Automatic by default, 0 disables pyramids.")
+@click.option("--workers", type=click.IntRange(min=1), help="Output encoding workers.")
+@click.option("--cache-directory", type=click.Path(file_okay=False, path_type=Path),
+              help="TIFF compatibility directory. Streaming needs no raster scratch.")
+@click.option("--output-json", type=click.Path(dir_okay=False, path_type=Path),
+              help="Save the append report or use - for JSON-only stdout.")
+@click.option("--overwrite/--no-overwrite", default=False, show_default=True)
+@click.option("-v", "--verbose", count=True, help="Progress/debug logging. -vvv prints report.")
+def append_rgb_command(
+    group: str, z: int | None, t: int | None, image_type: ImageType | None,
+    require_image_type: ImageType | None, intrinsic_only: bool,
+    output_format: str, input_path: str, rgb_path: str, output_path: Path, input_format: str,
+    series: int, channel_name_field: str | None, rgb_input_format: str, rgb_series: int,
+    rgb_group: str, rgb_z: int | None, rgb_t: int | None,
+    red: str, green: str, blue: str, encoding: RGBStorage, compression: str | None,
+    tile_size: int | None, pyramid_levels: int | None, workers: int | None,
+    cache_directory: Path | None, output_json: Path | None, overwrite: bool, verbose: int,
+) -> None:
+    """Append an aligned uint8 RGB image as three scalar channels at the end of PANEL.
+
+    Supply RGB on the same calibrated pixel grid as PANEL. The output keeps the panel's
+    dtype and channel order. Native stores RGB values as 0.0..255.0 on a float32
+    panel. Use the same --encoding with extract-rgb to recover the original colors.
+    """
+    configure_logging(verbose)
+    source = str(input_path) if is_remote(input_path) else Path(input_path)
+    rgb_source = str(rgb_path) if is_remote(rgb_path) else Path(rgb_path)
+    input_format = _cli_format(source, input_format)
+    rgb_input_format = _cli_format(rgb_source, rgb_input_format)
+    inputs = [*_cli_inputs(source, input_format), *_cli_inputs(rgb_source, rgb_input_format)]
+    protected = [*inputs, output_path]
+    try:
+        preflight_storage(output_path, output_format, protected=inputs, overwrite=overwrite)
+        preflight_report(output_json, protected=protected, overwrite=overwrite)
+        report = append_rgb(
+            source, rgb_source, output_path, input_format=input_format, output_format=output_format,
+            series=series, group=group, z=z, t=t, image_type=image_type,
+            require_image_type=require_image_type, intrinsic_only=intrinsic_only,
+            channel_name_field=channel_name_field,
+            rgb_input_format=rgb_input_format, rgb_series=rgb_series, rgb_group=rgb_group,
+            rgb_z=rgb_z, rgb_t=rgb_t, red=red, green=green, blue=blue, encoding=encoding,
+            compression=compression, tile_size=tile_size, pyramid_levels=pyramid_levels,
+            max_workers=workers, overwrite=overwrite, cache_directory=cache_directory,
+        )
+    except Exception as exc:
+        if verbose >= 2:
+            raise
+        raise click.ClickException(escape_terminal(str(exc))) from exc
+    emit_operation_report(
+        report, output_path=output_path, destination=output_json, verbose=verbose,
+        overwrite=overwrite, protected=protected,
+    )
+
+
 @main.command("extract-rgb", context_settings=_CONTEXT_SETTINGS)
 @source_options(PLANAR_SELECTIONS)
 @output_options
@@ -1029,17 +1117,21 @@ def crop_command(
               help="Exact GREEN channel name or zero-based index.")
 @click.option("--blue", default="BLUE", show_default=True, metavar="NAME|INDEX",
               help="Exact BLUE channel name or zero-based index.")
-@click.option("--encoding", type=click.Choice(["auto", "native", "high-byte", "rounded", "low-byte"]),
+@click.option("--encoding", type=click.Choice(get_args(RGBEncoding)),
               default="auto", show_default=True,
-              help="uint16 auto=high-byte (x256/x257 recovery), uint8 auto=native; no normalization.")
+              help="Use native for 0..255, uint16 for 0..65535 (round x/257), "
+                   "unit for floats in 0..1 (round x*255). Auto uses native unless a selected "
+                   "uint16 channel contains a value above 255, then uses high-byte for all three.")
 @click.option("--background", type=click.Choice(["keep", "white"]),
               default="keep", show_default=True,
               help="Keep preserves black; white replaces only original all-zero RGB triples.")
 @click.option("--name", default="RGB", show_default=True,
               help="Output logical RGB channel name, e.g. 'H&E'.")
-@click.option("--probe", is_flag=True, help="Sample five bounded regions; print encoding diagnostics, do not write.")
+@click.option("--probe", is_flag=True,
+              help="Print encoding diagnostics from five sampled regions without writing.")
 @click.option("--compression", default=None,
-              help="TIFF: Deflate (default), LZW, ZSTD, Uncompressed or JPEG (lossy); Zarr: ZSTD (default), Gzip, Uncompressed.")
+              help="TIFF supports Deflate (default), LZW, ZSTD, Uncompressed or JPEG (lossy). "
+                   "Zarr supports ZSTD (default), Gzip or Uncompressed.")
 @click.option("--jpeg-quality", type=click.IntRange(min=1, max=100),
               default=DEFAULT_JPEG_QUALITY, show_default=True,
               help="TIFF JPEG encoder quality; applies only with --compression JPEG.")
@@ -1066,7 +1158,7 @@ def extract_rgb_command(
     require_image_type: ImageType | None, intrinsic_only: bool,
     output_format: str, input_path: str, output_path: Path | None, input_format: str,
     series: int, channel_name_field: str | None, red: str, green: str, blue: str,
-    encoding: str, background: str, name: str, probe: bool, compression: str | None,
+    encoding: RGBEncoding, background: str, name: str, probe: bool, compression: str | None,
     jpeg_quality: int, jpeg_subsampling: str,
     tile_size: int | None, pyramid_levels: int | None, workers: int | None,
     cache_directory: Path | None, pixel_size_x: float | None, pixel_size_y: float | None,
@@ -1074,11 +1166,11 @@ def extract_rgb_command(
 ) -> None:
     """Recover genuine interleaved uint8 RGB from separate color channels.
 
-    RED/GREEN/BLUE select three source scalar channels; they do not need to be
-    adjacent. The 16-to-8-bit mapping is explicit (default high-byte), output
-    compression defaults to lossless Deflate, with opt-in JPEG for OME-TIFF.
-    A pyramidal RGB image is built automatically.
-    This may change pixel values: it is NOT a regular fidelity-preserving convert.
+    Select any three scalar channels by name or index. Auto checks the selected
+    uint16 channels until a value exceeds 255. Specify the --encoding used by
+    append-rgb to skip this check or decode normalized floats. Decoding can
+    change pixel values. The output uses lossless compression by default and
+    builds a pyramid automatically.
     """
     configure_logging(verbose)
     source = str(input_path) if is_remote(input_path) else Path(input_path)
@@ -1111,7 +1203,7 @@ def extract_rgb_command(
                 suffix = (f"; byte-repeated={entry['byte_repeated_fraction']:.1%}, "
                           f"low-byte-zero={entry['low_byte_zero_fraction']:.1%}")
             click.echo(f"  {entry['color']}: {entry['index']}:{entry['name']}, "
-                       f"min={entry['minimum']}, median={entry['median']:.1f}, "
+                       f"min={entry['minimum']}, median={entry['median']:g}, "
                        f"max={entry['maximum']}{suffix}")
         return
     inputs = _cli_inputs(source, input_format)

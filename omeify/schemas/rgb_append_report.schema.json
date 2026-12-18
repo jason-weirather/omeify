@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jason-weirather/omeify/schemas/rgb_append_report.schema.json",
+  "title": "Append three registered RGB samples to a scalar panel",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "input_path", "output_path", "input_format", "image_type", "output_format",
+    "source_series", "source_group", "source_z", "source_t", "intrinsic_only",
+    "source_size_yx", "source_dtype", "source_channel_count", "rgb_path", "rgb_input_format",
+    "rgb_image_type", "rgb_series", "rgb_group", "rgb_z", "rgb_t", "rgb_dtype",
+    "rgb_has_icc_profile", "channels", "encoding", "writer_report"
+  ],
+  "properties": {
+    "schema": {"const": "omeify.append_rgb/1"},
+    "input_path": {"type": "string", "minLength": 1},
+    "output_path": {"type": "string", "minLength": 1},
+    "input_format": {"$ref": "report_common.schema.json#/$defs/planar_input_format"},
+    "image_type": {"const": "multichannel"},
+    "output_format": {"enum": ["ome_tiff", "ome_zarr"]},
+    "source_series": {"type": "integer", "minimum": 0},
+    "source_group": {"type": "string"},
+    "source_z": {"type": ["integer", "null"], "minimum": 0},
+    "source_t": {"type": ["integer", "null"], "minimum": 0},
+    "intrinsic_only": {"type": "boolean"},
+    "source_size_yx": {
+      "type": "array", "prefixItems": [
+        {"type": "integer", "minimum": 1}, {"type": "integer", "minimum": 1}
+      ], "minItems": 2, "maxItems": 2
+    },
+    "source_dtype": {"enum": ["uint8", "uint16", "uint32", "int16", "int32", "float32", "float64"]},
+    "source_channel_count": {"type": "integer", "minimum": 1},
+    "rgb_path": {"type": "string", "minLength": 1},
+    "rgb_input_format": {"$ref": "report_common.schema.json#/$defs/input_format"},
+    "rgb_image_type": {"const": "rgb"},
+    "rgb_series": {"type": "integer", "minimum": 0},
+    "rgb_group": {"type": "string"},
+    "rgb_z": {"type": ["integer", "null"], "minimum": 0},
+    "rgb_t": {"type": ["integer", "null"], "minimum": 0},
+    "rgb_dtype": {"const": "uint8"},
+    "rgb_has_icc_profile": {"type": "boolean"},
+    "channels": {
+      "type": "array", "minItems": 3, "maxItems": 3,
+      "prefixItems": [
+        {"$ref": "#/$defs/red"},
+        {"$ref": "#/$defs/green"},
+        {"$ref": "#/$defs/blue"}
+      ]
+    },
+    "encoding": {"enum": ["native", "uint16", "unit"]},
+    "writer_report": {
+      "oneOf": [
+        {"$ref": "https://github.com/jason-weirather/omeify/schemas/write_report.schema.json"},
+        {"$ref": "https://github.com/jason-weirather/omeify/schemas/zarr_write_report.schema.json"}
+      ]
+    }
+  },
+  "$defs": {
+    "channel": {
+      "type": "object", "additionalProperties": false,
+      "required": ["color", "output_index", "output_name"],
+      "properties": {
+        "color": {"enum": ["RED", "GREEN", "BLUE"]},
+        "output_index": {"type": "integer", "minimum": 0},
+        "output_name": {"type": "string", "minLength": 1}
+      }
+    },
+    "red": {"allOf": [{"$ref": "#/$defs/channel"}, {"properties": {"color": {"const": "RED"}}}]},
+    "green": {"allOf": [{"$ref": "#/$defs/channel"}, {"properties": {"color": {"const": "GREEN"}}}]},
+    "blue": {"allOf": [{"$ref": "#/$defs/channel"}, {"properties": {"color": {"const": "BLUE"}}}]}
+  }
+}

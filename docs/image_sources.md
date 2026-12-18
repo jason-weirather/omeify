@@ -148,7 +148,7 @@ plain images read on demand. See [dataset navigation](z_t_support.md) and
 ### How Omeify resolves input
 
 The three entry points above share their input options with `convert`,
-`crop`, `mutate`, `extract_rgb` and `probe_rgb`. Each operation still
+`crop`, `mutate`, `append_rgb`, `extract_rgb` and `probe_rgb`. Each operation still
 enforces its own supported formats and pixel requirements.
 
 | Option | CLI | Meaning |
@@ -285,6 +285,7 @@ image product. Views cannot silently remove that restriction.
 | Implement a procedural backend | Subclass `ImageSource`; implement `_read_region()` |
 | Use that backend | `with MultichannelImage(source) as image:` (or RGB/label wrapper) |
 | Select/reorder/assemble lazy scalar channels | `MultichannelImage.from_channels(channels, ...)` |
+| Add aligned RGB to a scalar panel as RED/GREEN/BLUE | `append_rgb(input_path, rgb_path, output_path, ...)` |
 | Recover RGB from separate scalar RED/GREEN/BLUE channels | `extract_rgb(input_path, output_path, ...)` |
 | Override calibration/names without changing pixels | `image.with_metadata(...)` |
 | Use a stored level | `with image.at_level(n) as view:` |

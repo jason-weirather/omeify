@@ -1,8 +1,7 @@
-"""Recover interleaved RGB from three explicit scalar color channels.
+"""Recover interleaved RGB from three scalar color channels.
 
-The transform is an image *reinterpretation* with an explicit uint16-to-uint8
-policy, not a fidelity-preserving ``convert``. Reads and writes stay regional;
-OME-TIFF/OME-Zarr writer verification and pyramid construction are reused.
+The storage encoding determines how to recover each byte. Regional reads and
+writes reuse OME-TIFF/OME-Zarr writer verification and pyramid construction.
 """
 from __future__ import annotations
 
@@ -19,20 +18,21 @@ from .io._writer.configuration import (
     JPEGSubsampling,
 )
 from .io.base import Image, RGBImage
+from .io.formats import PLANAR_INPUT_FORMATS, PlanarSelection
 from .io.image_metadata import ImageLevel, ImageMetadata, integer
 from .io.image_source import ImageSource
 from .io.output import OutputFormat, image_writer
 from .io.pixel_size import PixelSize
 from .io.resolution import resolve_input_format
-from .io.formats import PLANAR_INPUT_FORMATS, PlanarSelection
 from .io.source_reader import open_image
 from .io.spec import ImageType
 from .reports import complete_report
+from .rgb_encoding import RGB_STORAGE_DTYPES, RGBStorage, validate_rgb_storage
 from .workflow import validate_image_paths
 
 LOGGER = logging.getLogger(__name__)
 
-RGBEncoding = Literal["auto", "native", "high-byte", "rounded", "low-byte"]
+RGBEncoding = Literal["auto", RGBStorage, "high-byte", "rounded", "low-byte"]
 RGBBackground = Literal["white", "keep"]
 RGBSelector = str | int
 
@@ -65,19 +65,35 @@ def _channel_indices(image: Image, selectors: Sequence[RGBSelector]) -> tuple[in
     return tuple(indices)  # type: ignore[return-value]
 
 
-def _resolved_encoding(dtype: np.dtype, encoding: RGBEncoding) -> str:
-    dtype = np.dtype(dtype).newbyteorder("=")
-    if encoding not in {"auto", "native", "high-byte", "rounded", "low-byte"}:
-        raise ValueError("encoding must be auto, native, high-byte, rounded or low-byte")
-    if dtype == np.dtype("uint8"):
-        if encoding not in {"auto", "native"}:
-            raise ValueError("uint8 RGB channels support only auto/native encoding")
-        return "native"
-    if dtype == np.dtype("uint16"):
-        if encoding == "native":
-            raise ValueError("native encoding requires uint8 source channels")
-        return "high-byte" if encoding == "auto" else encoding
-    raise TypeError(f"RGB extraction requires uint8 or uint16 scalar channels, got {dtype}")
+def _validate_encoding(dtype: np.dtype, encoding: str) -> None:
+    if encoding in {"high-byte", "rounded", "low-byte"}:
+        if dtype.name != "uint16":
+            raise ValueError(f"{encoding} encoding requires uint16 source channels")
+    else:
+        validate_rgb_storage(dtype, encoding)
+
+
+def _resolved_encoding(
+    image: Image, indices: tuple[int, int, int], encoding: RGBEncoding,
+) -> str:
+    if encoding != "auto":
+        _validate_encoding(image.dtype, encoding)
+        return encoding
+    validate_rgb_storage(image.dtype, "native")
+    if image.dtype.name == "uint16":
+        # Decide once for all channels and tiles. A dark region or a reduced
+        # pyramid level can hide an expanded value elsewhere on the slide.
+        LOGGER.info("Checking selected uint16 RGB channels for samples above 255")
+        height, width = image.spatial_shape
+        step = 1024
+        for y in range(0, height, step):
+            for x in range(0, width, step):
+                block = image.read_region(
+                    y, min(y + step, height), x, min(x + step, width), level=0, channels=indices,
+                )
+                if block.max() > 255:
+                    return "high-byte"
+    return "native"
 
 
 def decode_rgb(
@@ -93,21 +109,35 @@ def decode_rgb(
         raise ValueError("RGB recovery expects three CYX source planes")
     if background not in {"white", "keep"}:
         raise ValueError("background must be 'white' or 'keep'")
-    dtype = values.dtype.newbyteorder("=")
-    if encoding == "native" and dtype == np.dtype("uint8"):
-        converted = values
-    elif dtype == np.dtype("uint16") and encoding == "high-byte":
+    _validate_encoding(values.dtype, encoding)
+    if encoding == "high-byte":
         converted = (values >> 8).astype(np.uint8)
-    elif dtype == np.dtype("uint16") and encoding == "rounded":
+    elif encoding in {"rounded", "uint16"} and values.dtype.name == "uint16":
         # Exact nearest-neighbor scaling of 0..65535 to 0..255 (half-up).
         # 32-bit arithmetic avoids overflow and float precision ambiguity.
         converted = ((values.astype(np.uint32) * 255 + 32767) // 65535).astype(np.uint8)
-    elif dtype == np.dtype("uint16") and encoding == "low-byte":
-        if np.any(values > 255):
-            raise ValueError("low-byte encoding requires *all* source values <= 255")
-        converted = values.astype(np.uint8)
     else:
-        raise ValueError(f"Encoding {encoding!r} cannot decode {dtype} source values")
+        limit = {"unit": 1, "uint16": 65535}.get(encoding, 255)
+        # Check bounds before casting. NaN fails the comparisons as well.
+        if values.dtype != np.uint8 and values.size and not (
+            values.min() >= 0 and values.max() <= limit
+        ):
+            hint = ""
+            if (encoding == "native" and values.dtype.name in RGB_STORAGE_DTYPES["uint16"]
+                    and 255 < values.max() <= 65535):
+                hint = " For 0..65535 samples use encoding='uint16'."
+            raise ValueError(f"{encoding} encoding requires finite 0 <= values <= {limit}.{hint}")
+        if encoding in {"native", "low-byte"}:
+            converted = values.astype(np.uint8, copy=False)
+            if values.dtype.kind == "f" and np.any(converted != values):
+                raise ValueError(
+                    "native encoding requires exact integers in 0..255. "
+                    "For normalized 0..1 samples use encoding='unit'."
+                )
+        else:
+            samples = values.astype(np.float64, copy=False)
+            scaled = samples * 255 if encoding == "unit" else samples / 257
+            converted = np.floor(scaled + 0.5).astype(np.uint8)
     result = np.ascontiguousarray(np.moveaxis(converted, 0, -1))
     if background == "white":
         empty = np.all(values == 0, axis=0)
@@ -167,7 +197,6 @@ def _open_rgb_source(
     pixel_size: PixelSize | None,
 ) -> tuple[RGBImage, tuple[int, int, int], str]:
     indices = _channel_indices(image, (red, green, blue))
-    resolved = _resolved_encoding(image.dtype, encoding)
     if background not in {"white", "keep"}:
         raise ValueError("background must be 'white' or 'keep'")
     if not isinstance(name, str) or not name.strip():
@@ -177,6 +206,7 @@ def _open_rgb_source(
     size = pixel_size or image.pixel_size
     if size is None:
         raise ValueError("RGB extraction requires X/Y pixel calibration; supply pixel_size")
+    resolved = _resolved_encoding(image, indices, encoding)
     return RGBImage(_RGBRecoverySource(
         image, indices, encoding=resolved, background=background,
         pixel_size=size, name=name.strip(),
@@ -202,7 +232,7 @@ def probe_rgb(
                            channel_name_field=channel_name_field)
     with reader:
         indices = _channel_indices(reader, (red, green, blue))
-        _resolved_encoding(reader.dtype, "auto")
+        validate_rgb_storage(reader.dtype, "native")
         height, width = reader.levels[0].spatial_shape
         size = 96
         samples = []
@@ -213,14 +243,17 @@ def probe_rgb(
                                        x0, min(width, x0 + size), channels=indices)
             samples.append(block.reshape(3, -1))
         sampled = np.concatenate(samples, axis=1)
+        if not np.isfinite(sampled).all():
+            raise ValueError("RGB probe found non-finite samples in the selected channels")
         stats = []
         for color, index, values in zip(("RED", "GREEN", "BLUE"), indices, sampled, strict=True):
             entry = {
                 "color": color, "index": index, "name": reader.channel_names[index],
-                "minimum": int(values.min()), "median": float(np.median(values)),
-                "maximum": int(values.max()),
+                "minimum": values.min().item(),
+                "median": float(np.median(values.astype(np.float64, copy=False))),
+                "maximum": values.max().item(),
             }
-            if reader.dtype == np.dtype("uint16"):
+            if reader.dtype.name == "uint16":
                 entry["byte_repeated_fraction"] = float(np.mean((values >> 8) == (values & 255)))
                 entry["low_byte_zero_fraction"] = float(np.mean((values & 255) == 0))
             stats.append(entry)
@@ -252,9 +285,12 @@ def extract_rgb(
 ) -> dict:
     """Write an 8-bit RGB image from three scalar channels with an explicit policy.
 
-    For uint16 sources, ``auto`` chooses high-byte (also reverses x256 and x257
-    expansions). For uint8 sources, it chooses native. ``keep`` is the default
-    and preserves black; opt-in ``white`` converts exact all-zero source triples.
+    ``auto`` uses exact 0..255 integers (``native``), except for uint16 sources
+    with any selected sample above 255, where it chooses ``high-byte`` to undo
+    x256 and x257 expansions. Explicit ``native`` skips the uint16 range scan.
+    Use ``uint16`` or ``unit`` to round 0..65535 or 0..1 back to 8-bit.
+    ``keep`` preserves black by default. Opt-in ``white`` converts exact all-zero
+    source triples.
     TIFF output defaults to lossless Deflate, but explicit JPEG uses the shared
     RGB encoder (quality 90, 4:2:2 by default). Zarr remains lossless Zstd by
     default. Pyramids are automatic; no full-slide array is materialized. Lower

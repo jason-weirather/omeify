@@ -493,9 +493,9 @@ layout is recorded. This is not per-plane normalization. Explicit float32
 mantissa trimming also applies to full stacks and rebuilt levels.
 
 Library `dataset.select(bounds=..., channels=...)` provides rectangular stack
-cropping. **Whole-stack polygon crop, concat, extract-rgb and heterogeneous stack
-collections are not added to their CLI workflows.** Existing 2D workflows retain
-their prior scope. Stack operation and writer reports have separate versioned
+cropping. Polygon crop, concat, append-rgb, extract-rgb and heterogeneous
+collections remain 2D CLI workflows. For append-rgb, select one plane from
+each input independently. Stack operation and writer reports have separate versioned
 schemas; consumers should dispatch on `schema`, not assume the old 2D report.
 
 ## Tests and outstanding release gates

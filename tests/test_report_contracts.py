@@ -63,6 +63,7 @@ def test_all_packaged_schemas_and_references_resolve_locally(name):
     ("report_common", "$defs/zarr_mutation_options/properties", MUTATION_INPUT_FORMATS),
     ("source_description", "$defs/image/properties", INPUT_FORMATS),
     ("crop_report", "properties", INPUT_FORMATS),
+    ("rgb_append_report", "properties", PLANAR_INPUT_FORMATS),
     ("rgb_extraction_report", "properties", PLANAR_INPUT_FORMATS),
     ("dataset_operation_report", "properties/input/properties", ("ome_tiff", "ome_zarr", "czi")),
 ])

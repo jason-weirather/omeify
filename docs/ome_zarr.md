@@ -388,13 +388,12 @@ Integration against a real S3 endpoint should verify its authorization and missi
 
 ### RGB reconstruction from scalar channels
 
-`omeify extract-rgb` also reads explicit `ome_zarr` images and can write a
-canonical 0.5 RGB store using `--output-format ome_zarr`. The transformation
-is the same as TIFF: select separate uint8/uint16 RED/GREEN/BLUE scalar channels,
-reconstruct interleaved uint8 RGB, and preserve the source image's intrinsic
-calibration. OME-Zarr output uses lossless Zstd and an automatic pyramid. The
-new store must not already exist. No vendor metadata or color profile is
-inferred from the three source channel names.
+`omeify append-rgb` adds an aligned uint8 RGB image to a scalar panel as
+RED/GREEN/BLUE. `omeify extract-rgb` recovers an interleaved uint8 RGB image
+from those channels. Both support OME-Zarr input and `--output-format ome_zarr`
+for a new NGFF 0.5 store with lossless Zstd and an automatic pyramid.
+Use the [same encoding](reference.md#omeify-append-rgb) as for TIFF.
+No vendor metadata or color profile is inferred from the three channel names.
 
 ## Safe writing and verification
 

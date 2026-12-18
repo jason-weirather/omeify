@@ -27,7 +27,7 @@
         {"type": "integer", "minimum": 1}, {"type": "integer", "minimum": 1}
       ], "minItems": 2, "maxItems": 2
     },
-    "source_dtype": {"enum": ["uint8", "uint16"]},
+    "source_dtype": {"enum": ["uint8", "uint16", "uint32", "int16", "int32", "float32", "float64"]},
     "channels": {
       "type": "array", "minItems": 3, "maxItems": 3,
       "prefixItems": [
@@ -36,8 +36,8 @@
         {"$ref": "#/$defs/blue"}
       ]
     },
-    "requested_encoding": {"enum": ["auto", "native", "high-byte", "rounded", "low-byte"]},
-    "encoding": {"enum": ["native", "high-byte", "rounded", "low-byte"]},
+    "requested_encoding": {"enum": ["auto", "native", "uint16", "unit", "high-byte", "rounded", "low-byte"]},
+    "encoding": {"enum": ["native", "uint16", "unit", "high-byte", "rounded", "low-byte"]},
     "background": {"enum": ["white", "keep"]},
     "output_name": {"type": "string", "minLength": 1},
     "pixel_size_override": {
