@@ -12,7 +12,7 @@ report's `schema` identifier.
 | `omeify.source/2` | `images[i].input_format` | `images[i].image_type` |
 | `omeify.convert/3`, `omeify.mutate/3` | `options.input_format` | `input_file.image_type` |
 | `omeify.dataset_operation/2` | `input.input_format` | `input.image_type` |
-| `omeify.crop/7`, `omeify.extract_rgb/2` | `input_format` | `image_type` |
+| `omeify.crop/8`, `omeify.extract_rgb/2` | `input_format` | `image_type` |
 
 For RGB extraction, `image_type` is `multichannel` because the input contains
 separate intensity channels. The output is RGB. For 2D conversion and
@@ -205,7 +205,7 @@ References resolve against packaged resources, never by fetching their `$id` URL
 | `multi_series_report.schema.json` | Named heterogeneous images, including `concat`: `omeify.multi_series/1` |
 | `conversion_report.schema.json` | Conversion: `omeify.convert/3` |
 | `mutation_report.schema.json` | Integer or float32 precision mutation: `omeify.mutate/3` |
-| `crop_report.schema.json` | Crop export, including nested writer reports: `omeify.crop/7` |
+| `crop_report.schema.json` | Crop export, including nested writer reports: `omeify.crop/8` |
 | `rgb_extraction_report.schema.json` | RGB plane reconstruction with explicit conversion policy: `omeify.extract_rgb/2` |
 | `crop_provenance.schema.json` | Zarr collection and explicit crop provenance: `omeify.crop_provenance/3` |
 | `tiff_inspection.schema.json` | TIFF inspection: `schema_version="4.2"` |
@@ -263,7 +263,9 @@ Python's input API still accepts integer index keys with the explicit index mode
 The 0.21 cleanup introduced crop report version 3, version 4 added Zarr
 collection support and version 5 added ordered source-to-output `channel_mapping`.
 Version 6 added polygon geometry masking, fill policy and padding. Version 7
-records the input format and image type. New TIFF crop reports also supply
+records the input format and image type. Version 8 adds the `square` boolean
+and, when requested, `outputs[].regions[].geojson_path` for the annotation
+translated to that series. These fields are report-only. TIFF crop reports also supply
 `source_size` (width, height) and `coordinate_system` (`level0_pixels`).
 For TIFF crops, use the report's `outputs[].regions` and `channel_mapping`.
 The nested writer report has null provenance. Zarr crop provenance remains
@@ -414,8 +416,8 @@ sharing review, and no validator proves source calibration or biological truth.
 
 Before expensive work, CLI report destinations are checked against image inputs,
 image outputs, and supplied rename/GeoJSON input files. Crop checks every planned
-shattered destination. Matching pathnames, symlink aliases, and existing hard-link
-identities are rejected. Parent directory symlinks are allowed.
+shattered destination and requested GeoJSON companion. Matching pathnames,
+symlink aliases, and existing hard-link identities are rejected. Parent directory symlinks are allowed.
 
 Report output is serialized before opening its destination, written to a temporary
 sibling, closed, and installed atomically. Replacing an unprotected final-component

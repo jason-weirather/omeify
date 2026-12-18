@@ -68,7 +68,8 @@
     "regions": {
       "type": "array",
       "items": {
-        "$ref": "https://github.com/jason-weirather/omeify/schemas/report_common.schema.json#/$defs/crop_region"
+        "$ref": "https://github.com/jason-weirather/omeify/schemas/report_common.schema.json#/$defs/crop_region",
+        "unevaluatedProperties": false
       },
       "minItems": 1
     },

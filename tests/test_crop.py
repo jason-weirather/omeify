@@ -161,7 +161,8 @@ def test_grouped_exports_use_real_lazy_crops(input_file, tmp_path, writer_spy, s
         feature["properties"]["index"] = 10 - i
     output = tmp_path / "out.he.ome.tiff"
     report = crop(path, output_path=output, geojson=collection(*features), shatter=shatter)
-    assert report["schema"] == "omeify.crop/7" and report["shatter"] == shatter
+    assert report["schema"] == "omeify.crop/8" and report["shatter"] == shatter
+    assert report["square"] is False
     assert report["output_path"] == str(output) and "naming" not in report
     assert len(writer_spy) == len(report["outputs"]) == len(groups)
     if shatter is None:
@@ -177,6 +178,7 @@ def test_grouped_exports_use_real_lazy_crops(input_file, tmp_path, writer_spy, s
             x0, y0, x1, y1 = boxes[i]
             np.testing.assert_array_equal(call["pixels"][series], pixels[:, y0:y1, x0:x1])
             record = result["regions"][series]
+            assert "geojson_path" not in record
             assert record["source_offset_xy"] == [x0, y0]
             assert record["input_index"] == i + 1 and record["output_series"] == series
             assert record["name"] == (names[i] or None)
@@ -195,7 +197,7 @@ def test_selected_channels_are_ordered_renamed_and_audited(input_file, tmp_path,
         {"source_index": 0, "source_name": "DAPI", "output_index": 1,
          "output_name": "DAPI"},
     ]
-    assert report["schema"] == "omeify.crop/7"
+    assert report["schema"] == "omeify.crop/8"
     assert report["channel_mapping"] == mapping
     assert len(writer_spy) == 2
     for call, output, bounds in zip(writer_spy, report["outputs"],
@@ -578,6 +580,111 @@ def _polygon_feature(rings, name="ROI"):
 
 def _rectangle_ring(x0, y0, x1, y1):
     return [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]
+
+
+def test_cli_square_context_and_local_geojson_roundtrip(input_file, tmp_path):
+    source, pixels = input_file
+    target = tmp_path / "roi.ome.tif"
+    rings = [_rectangle_ring(1.25, 6.5, 6.75, 16.75), _rectangle_ring(2, 9, 5, 11)]
+    properties = {"name": "Café", "classification": {"name": "Tumor", "color": [255, 0, 0]}}
+    feature = {
+        "type": "Feature", "id": "a", "properties": properties, "bbox": [1.25, 6.5, 6.75, 16.75],
+        "geometry": {"type": "GeometryCollection", "geometries": [
+            {"type": "MultiPolygon", "coordinates": [rings]},
+        ]},
+    }
+    result = CliRunner().invoke(main, [
+        "crop", str(source), "-o", str(target), "--geojson", "-", "--output-json", "-",
+        "--square", "--padding", "2", "--pad-outside", "--mask-background", "keep",
+        "--output-geojson", "--tile-size", "16",
+    ], input=json.dumps(feature))
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.stdout)
+    assert report["square"] is True
+    record = report["outputs"][0]["regions"][0]
+    # The 6x11 pixel envelope grows by 2 left and 3 right, then 2 on every side.
+    assert record["bounds"] == [-3, 4, 12, 19]
+    assert record["source_offset_xy"] == [-3, 4]
+    expected = np.zeros((2, 15, 15), dtype=pixels.dtype)
+    expected[:, :, 3:] = pixels[:, 4:19, :12]
+    with OMETiffReader(target) as image:
+        np.testing.assert_array_equal(image.asarray(), expected)
+    sidecar = tmp_path / "roi.geojson"
+    assert Path(record["geojson_path"]) == sidecar
+    local = json.loads(sidecar.read_text(encoding="utf-8"))
+    assert local["type"] == "FeatureCollection"
+    assert local["omeify"]["image_size"] == [15, 15]
+    assert local["omeify"]["coordinate_system"] == "level0_pixels"
+    translated, = local["features"]
+    assert translated["properties"] == properties and translated["id"] == "a"
+    assert "bbox" not in translated
+    assert translated["geometry"] == {"type": "GeometryCollection", "geometries": [
+        {"type": "MultiPolygon", "coordinates": [[
+            _rectangle_ring(4.25, 2.5, 9.75, 12.75), _rectangle_ring(5, 5, 8, 7),
+        ]]},
+    ]}
+    # Re-use the companion on the new image, including its dimension/series guard.
+    crop(target, tmp_path / "again.ome.tif", geojson=sidecar, mask_background="keep", tile_size=16)
+    with OMETiffReader(tmp_path / "again.ome.tif") as image:
+        np.testing.assert_array_equal(image.asarray(), pixels[:, 6:17, 1:7])
+
+
+def test_square_expansion_masks_integer_rectangle_unless_keep(input_file, tmp_path):
+    source, pixels = input_file
+    target = tmp_path / "square.ome.tiff"
+    report = crop(source, target, bounds=(5, 5, 14, 9), square=True, tile_size=16)
+    assert report["outputs"][0]["regions"][0]["mask_applied"]
+    expected = np.zeros((2, 9, 9), dtype=pixels.dtype)
+    expected[:, 2:6, :] = pixels[:, 5:9, 5:14]
+    with OMETiffReader(target) as image:
+        np.testing.assert_array_equal(image.asarray(), expected)
+    assert not list(tmp_path.glob("*.geojson"))
+    with pytest.raises(ValueError, match="square"):
+        crop(source, target, bounds=(5, 1, 14, 5), square=True, clip=True)
+
+
+@pytest.mark.parametrize("shatter, stems", [
+    (None, ["roi-series-00", "roi-series-01", "roi-series-02"]),
+    ("by_index", ["roi-01", "roi-02", "roi-03"]),
+    ("by_name", ["roi-A-series-00", "roi-A-series-01", "roi-B"]),
+])
+def test_geojson_per_output_series(input_file, tmp_path, writer_spy, shatter, stems):
+    source, _ = input_file
+    features = [rectangle_feature((x, 5, x + 4, 11), name=name, key=x)
+                for x, name in [(4, "A"), (14, "B"), (24, "A")]]
+    report = crop(source, tmp_path / "roi.ome.tiff", geojson=collection(*features),
+                  square=True, output_geojson=True, shatter=shatter)
+    records = [r for output in report["outputs"] for r in output["regions"]]
+    assert [r["geojson_path"] for r in records] == [str(tmp_path / f"{s}.geojson") for s in stems]
+    for record in records:
+        doc = json.loads(Path(record["geojson_path"]).read_text())
+        assert doc["omeify"]["series"] == record["output_series"]
+        feature, = doc["features"]
+        assert feature["properties"] == features[record["input_index"] - 1]["properties"]
+        assert feature["geometry"]["coordinates"] == [_rectangle_ring(1, 0, 5, 6)]
+
+
+def test_geojson_preflight_protects_whole_batch(input_file, tmp_path, writer_spy):
+    source, _ = input_file
+    target = tmp_path / "roi.ome.tif"
+    doc = collection(*[rectangle_feature((5, 5, 8, 9), name=n) for n in ("a", "b")])
+    later = tmp_path / "roi-02.geojson"
+    later.write_text(json.dumps(doc))
+    with pytest.raises(FileExistsError):
+        crop(source, target, geojson=doc, output_geojson=True, shatter="by_index", overwrite=False)
+    with pytest.raises(ValueError):
+        crop(source, target, geojson=later, output_geojson=True, shatter="by_index")
+    # The first series of group "a" and the singleton group would share one companion.
+    collision = collection(*[rectangle_feature((5, 5, 8, 9), name=n)
+                             for n in ("a", "a", "a-series-00")])
+    with pytest.raises(ValueError):
+        crop(source, target, geojson=collision, output_geojson=True, shatter="by_name")
+    result = CliRunner().invoke(main, [
+        "crop", str(source), "-o", str(target), "--geojson", "-", "--output-geojson",
+        "--shatter", "by_index", "--output-json", str(later),
+    ], input=json.dumps(doc))
+    assert result.exit_code != 0 and not writer_spy
+    assert json.loads(later.read_text()) == doc and not (tmp_path / "roi-01.geojson").exists()
 
 
 def test_polygon_mask_respects_holes_and_preserves_channel_selection(

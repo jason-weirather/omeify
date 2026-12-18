@@ -33,7 +33,7 @@ from omeify.isyntax_inspection import IsyntaxInspector
 from omeify.mutation import mutate
 from omeify.ndpi_inspection import NdpisInspector
 from omeify.path_safety import atomic_write_text, check_output_path
-from omeify.regions import group_outputs, parse_regions
+from omeify.regions import geojson_paths, group_outputs, parse_regions
 from omeify.rgb_extraction import extract_rgb, probe_rgb
 from omeify.terminal import escape_terminal
 from omeify.workflow import input_paths
@@ -883,12 +883,17 @@ def mutate_command(
               help="Pixel-coordinate GeoJSON file, or - for stdin; exclusive with --bounds.")
 @click.option("--output-json", type=click.Path(dir_okay=False, path_type=Path),
               help="Write the complete report to FILE, or - for JSON-only stdout.")
+@click.option("--output-geojson", is_flag=True,
+              help="Write one translated .geojson per output series beside its image.")
+@click.option("--square", is_flag=True,
+              help="Expand the shorter side before padding. Use --mask-background keep "
+                   "to retain surrounding pixels.")
 @click.option("--shatter", type=click.Choice(["by_index", "by_name"]), default=None,
               help=("Split into files by input index or by name (equal names share a file). "
                     "Default: all ROIs in one file, in input order."))
 @click.option("--clip", is_flag=True, help="Trim requested crop bounds to the source image.")
 @click.option("--padding", type=click.IntRange(min=0), default=0, show_default=True,
-              help="Additional pixels around every ROI envelope, filled outside the polygon.")
+              help="Additional pixels on each side of the crop, subject to --mask-background.")
 @click.option("--pad-outside", is_flag=True,
               help="Keep crop bounds outside the image and pad with background; conflicts with --clip.")
 @click.option("--mask-background", type=click.Choice(["auto", "black", "white", "keep"]),
@@ -922,6 +927,7 @@ def crop_command(
     output_format: str,
     input_path: Path, output_path: Path, bounds: tuple[int, ...] | None, geojson_path: str | None,
     shatter: str | None, clip: bool, padding: int, pad_outside: bool,
+    square: bool, output_geojson: bool,
     mask_background: str, input_format: str, series: int,
     channel_name_field: str | None, selected_channels: tuple[str, ...],
     named_channels: tuple[tuple[str, str], ...],
@@ -967,15 +973,21 @@ def crop_command(
         else:
             geojson = geojson_path
         document, auxiliary = load_crop_document(bounds=bounds, geojson=geojson)
-        outputs = group_outputs(parse_regions(document), output_path, shatter=shatter, output_format=output_format)
+        outputs = group_outputs(
+            parse_regions(document), output_path, shatter=shatter, output_format=output_format,
+        )
+        sidecars = geojson_paths(outputs) if output_geojson else {}
         image_paths = [path for path, _ in outputs]
         rename_sources = [] if rename_channels_json is None else [rename_channels_json]
         input_format = _cli_format(input_path, input_format)
         inputs = _cli_inputs(input_path, input_format)
-        protected = [*inputs, *auxiliary, *rename_sources, *image_paths]
+        sources = [*inputs, *auxiliary, *rename_sources]
+        protected = [*sources, *image_paths, *sidecars.values()]
+        for path in sidecars.values():
+            check_output_path(path, protected=sources, overwrite=overwrite)
         for path in image_paths:
             preflight_storage(
-                path, output_format, protected=(*inputs, *auxiliary, *rename_sources),
+                path, output_format, protected=sources,
                 overwrite=overwrite,
             )
         preflight_report(output_json, protected=protected, overwrite=overwrite)
@@ -983,6 +995,7 @@ def crop_command(
             input_path, output_path, geojson=document,
             input_format=input_format, series=series, shatter=shatter, clip=clip,
             padding=padding, pad_outside=pad_outside, mask_background=mask_background,
+            square=square, output_geojson=output_geojson,
             output_format=output_format, group=group, z=z, t=t, image_type=image_type,
             require_image_type=require_image_type, intrinsic_only=intrinsic_only,
             channel_name_field=channel_name_field,

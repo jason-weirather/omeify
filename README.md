@@ -444,6 +444,20 @@ holes and disjoint MultiPolygon parts, inside their minimal rectangular raster.
 `--mask-background keep` restores the former full-bounding-box behavior.
 OME-Zarr collections use the same ordered-region model.
 
+For a square crop per annotation with surrounding tissue and a matching
+GeoJSON in local pixel coordinates, use
+
+```bash
+omeify crop slide.ome.tif -o crops/roi.ome.tif --geojson regions.geojson \
+  --square --padding 512 --mask-background keep --pad-outside \
+  --shatter by_index --output-geojson --output-json crops/report.json
+```
+
+The first pair is `crops/roi-01.ome.tif` and `crops/roi-01.geojson`.
+`--square` expands the shorter side before padding. Use `--mask-background keep`
+to retain tissue throughout the square. The [cropping guide](docs/regions.md#square-crops-and-local-geojson)
+covers grouped series and mapping points back to the slide.
+
 Select a subset of logical channels, reorder them, or assign new channel names in
 one crop without making an intermediate image:
 
@@ -459,7 +473,7 @@ all channels are retained. For renaming without selecting, `crop` also supports
 the same `--rename-channels-json` and `--rename-channels-by name|index` options
 as `convert`. For a polygon, `--mask-background auto` (the default) writes white
 outside RGB/H&E and black outside scalar signals. Use `--mask-background black|white|keep`
-explicitly when needed; `--padding N` adds a colored margin, and `--pad-outside`
+explicitly when needed. `--padding N` adds a margin on all sides. `--pad-outside`
 allows the crop to extend beyond the scanned image (otherwise use `--clip` to trim).
 The crop report records the source series, the selected
 Z/T plane, the requested Zarr group (where applicable), and the ordered source

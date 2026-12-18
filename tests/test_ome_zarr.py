@@ -423,3 +423,35 @@ def test_array_metadata_corruption_prevents_publication(tmp_path, monkeypatch, f
             writer.write(image)
     assert not path.exists()
     assert not list(tmp_path.glob(".omeify-zarr-*"))
+
+
+def test_square_zarr_geojson_stays_outside_collection(tmp_path):
+    from omeify.regions import rectangle_feature
+
+    source = tmp_path / "source"
+    data, _, _ = fixture(source, levels=1)
+    features = [rectangle_feature([x, 12, x + 16, 20], name="same", note="sidecar only")
+                for x in (10, 40)]
+    report = crop(
+        source, tmp_path / "roi.ome.zarr", geojson=features, output_format="ome_zarr",
+        shatter="by_name", square=True, mask_background="keep", output_geojson=True, tile_size=16,
+    )
+    product, = report["outputs"]
+    store = tmp_path / "roi-same.ome.zarr"
+    metadata = (store / "zarr.json").read_text()
+    assert "sidecar only" not in metadata and "geojson_path" not in metadata
+    embedded = json.loads(metadata)["attributes"]["omeify"]["provenance"]
+    validate_report(embedded, "crop_provenance.schema.json")
+    for series, x in enumerate((10, 40)):
+        sidecar = tmp_path / f"roi-same-series-{series:02d}.geojson"
+        assert product["regions"][series]["geojson_path"] == str(sidecar)
+        local = json.loads(sidecar.read_text())
+        assert local["omeify"]["series"] == series
+        assert local["features"][0]["properties"]["note"] == "sidecar only"
+        assert local["features"][0]["geometry"]["coordinates"][0][0] == [0, 4]
+        with OMEZarrReader(store, series=series) as image:
+            np.testing.assert_array_equal(image.asarray(), data[:, 8:24, x:x + 16])
+            assert image.origin_yx == pytest.approx((16.05, -9.5 + x * .5))
+    embedded["regions"][0]["geojson_path"] = "private.geojson"
+    with pytest.raises(ValueError):
+        validate_report(embedded, "crop_provenance.schema.json")

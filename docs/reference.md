@@ -821,14 +821,17 @@ sources are zero-based indices; all other unprefixed sources are exact names.
 Use `name:0` or `index:0` to force interpretation. Omit both flags to keep all
 channels, even when using the separate rename JSON mapping. Output channel names
 and original source indices/names are recorded in the crop report
-(`omeify.crop/7`). Only the Zarr crop collection embeds `omeify.crop_provenance/3`.
+(`omeify.crop/8`). Only the Zarr crop collection embeds `omeify.crop_provenance/3`.
 
 GeoJSON polygons now mask **pixels outside their exact shape**, including
 holes and MultiPolygon gaps, inside the required rectangular OME raster.
 `--mask-background auto` uses white RGB and black scalar (the label background ID
 for labels), `--mask-background black|white` overrides the fill, and
 `--mask-background keep` restores the former unmasked bounding rectangle.
-`--padding N` adds pixels around the envelope. The default rejects extents
+`--square` expands the shorter dimension before `--padding N` adds pixels on all
+sides. Use `--pad-outside` to keep a square at the slide edge. `--output-geojson`
+writes a translated annotation beside the image for each output series.
+The default rejects extents
 outside the source; `--clip` trims them, while `--pad-outside` retains those
 pixels with background fill. Masked RGB TIFF defaults to lossless Deflate to
 avoid JPEG blending at the mask edge unless an explicit codec overrides it.

@@ -6,7 +6,7 @@ import math
 import re
 import unicodedata
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
 from numbers import Real
 from pathlib import Path
@@ -131,6 +131,8 @@ class Region:
     polygons: PolygonGeometry
     geometry_type: str
     geometry_sha256: str
+    # Keep feature metadata and collection nesting separate from the flattened mask.
+    _item_json: str | None = field(default=None, repr=False, compare=False)
 
     @property
     def is_integer_rectangle(self) -> bool:
@@ -149,10 +151,13 @@ class Region:
                   for a, b in zip(ring, ring[1:])))
 
 
-def parse_regions(value: Mapping[str, Any] | list[Any]) -> tuple[Region, ...]:
+def parse_regions(
+    value: Mapping[str, Any] | list[Any], *, retain_features: bool = False,
+) -> tuple[Region, ...]:
     """Extract envelopes AND validated polygon rings. A multipart Feature stays one ROI.
 
     A top-level GeometryCollection or Feature array supplies one ROI per member.
+    Retain a detached snapshot only when exporting translated annotations.
     Only properties.name (or a bare geometry's name) controls grouping, never class labels.
     """
     # Snapshot and bound caller-owned Python data, rejecting cycles and non-JSON values.
@@ -193,9 +198,52 @@ def parse_regions(value: Mapping[str, Any] | list[Any]) -> tuple[Region, ...]:
             raise ValueError(f"Region {index} has an empty bounding rectangle")
         digest = sha256(json.dumps(polygons, separators=(",", ":"),
                                     allow_nan=False).encode("utf-8")).hexdigest()
-        result.append(Region(index, name or None, bounds, polygons,
-                             geometry.get("type"), digest))
+        snapshot = json.dumps(item, ensure_ascii=False) if retain_features else None
+        result.append(Region(index, name or None, bounds, polygons, geometry["type"],
+                             digest, snapshot))
     return tuple(result)
+
+
+def local_geojson(
+    region: Region, rectangle: tuple[int, int, int, int], series: int,
+) -> dict[str, Any]:
+    """Translate one original annotation to the exported series, without clipping it."""
+    x0, y0, x1, y1 = rectangle
+
+    def translate(geometry: dict[str, Any]) -> dict[str, Any]:
+        # Rebuild geometry to avoid carrying over source-space bounding boxes.
+        kind = geometry["type"]
+        if kind == "GeometryCollection":
+            return {"type": kind, "geometries": [translate(g) for g in geometry["geometries"]]}
+        coordinates = geometry["coordinates"]
+        polygons = [coordinates] if kind == "Polygon" else coordinates
+        for polygon in polygons:
+            for ring in polygon:
+                for point in ring:
+                    point[0] -= x0
+                    point[1] -= y0
+        return {"type": kind, "coordinates": coordinates}
+
+    if region._item_json is None:
+        raise ValueError("Translated GeoJSON requires parse_regions(..., retain_features=True)")
+    item = json.loads(region._item_json)
+    is_feature = item["type"] == "Feature"
+    properties = item.get("properties", {})
+    if not is_feature and "name" in item:
+        properties = {"name": item["name"], **(properties or {})}
+    feature = {
+        "type": "Feature", "geometry": translate(item["geometry"] if is_feature else item),
+        "properties": properties,
+    }
+    if "id" in item:
+        feature["id"] = item["id"]
+    if is_feature and "name" in item:
+        feature["name"] = item["name"]
+    return {
+        "type": "FeatureCollection", "features": [feature],
+        "omeify": {"coordinate_system": "level0_pixels", "image_size": [x1 - x0, y1 - y0],
+                   "series": series},
+    }
 
 
 def group_outputs(
@@ -260,3 +308,19 @@ def group_outputs(
         used.add(stem.casefold())
         outputs.append((base.with_name(f"{base.name}-{stem}{extension}"), tuple(members)))
     return outputs
+
+
+def geojson_paths(outputs: Sequence[tuple[Path, tuple[Region, ...]]]) -> dict[int, Path]:
+    """Map each input index to a sibling of its final (possibly shattered) image."""
+    paths = {}
+    for image, members in outputs:
+        stem = image.name
+        for suffix in (".ome.tiff", ".ome.tif", ".ome.zarr", ".tiff", ".tif", ".zarr"):
+            if stem.lower().endswith(suffix) and len(stem) > len(suffix):
+                stem = stem[:-len(suffix)]
+                break
+        width = max(2, len(str(len(members) - 1)))
+        for series, region in enumerate(members):
+            tag = f"-series-{series:0{width}d}" if len(members) > 1 else ""
+            paths[region.index] = image.with_name(f"{stem}{tag}.geojson")
+    return paths

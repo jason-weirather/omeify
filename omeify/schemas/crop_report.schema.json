@@ -13,6 +13,7 @@
     "output_path",
     "shatter",
     "clip",
+    "square",
     "outputs",
     "channel_mapping",
     "crop_mode",
@@ -23,7 +24,7 @@
   ],
   "properties": {
     "schema": {
-      "const": "omeify.crop/7"
+      "const": "omeify.crop/8"
     },
     "input_format": {
       "$ref": "report_common.schema.json#/$defs/input_format"
@@ -73,6 +74,9 @@
         "by_name"
       ]
     },
+    "square": {
+      "type": "boolean"
+    },
     "clip": {
       "type": "boolean"
     },
@@ -97,7 +101,11 @@
           "regions": {
             "type": "array",
             "items": {
-              "$ref": "https://github.com/jason-weirather/omeify/schemas/report_common.schema.json#/$defs/crop_region"
+              "$ref": "https://github.com/jason-weirather/omeify/schemas/report_common.schema.json#/$defs/crop_region",
+              "properties": {
+                "geojson_path": {"type": "string", "minLength": 1}
+              },
+              "unevaluatedProperties": false
             },
             "minItems": 1
           },

@@ -2063,7 +2063,6 @@
     },
     "crop_region": {
       "type": "object",
-      "additionalProperties": false,
       "required": [
         "input_index",
         "name",

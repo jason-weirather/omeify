@@ -17,7 +17,7 @@ The same crop command accepts `--input-format ome_zarr` and the Zarr source sele
 `--shatter by_index|by_name` retains the existing grouping rules and uses the
 `.ome.zarr` suffix. Known physical origins shift with the crop. The Zarr
 collection retains its `omeify.crop_provenance/3` record. Both that record and
-the `omeify.crop/7` operation report include the selected source Z/T plane
+the `omeify.crop/8` operation report include the selected source Z/T plane
 (`source_z`, `source_t`) and the requested Zarr group (`source_group`, null
 for TIFF inputs). See [OME-Zarr](ome_zarr.md) for examples and publication rules.
 
@@ -131,7 +131,7 @@ White is rejected for categorical labels because it could invent label IDs.
 outside the physical image, that missing region still receives auto background.
 
 `--padding N` extends the output rectangle by N level-zero pixels on every side;
-outside the actual polygon that extra margin is filled. By default, an extent
+the margin retains source pixels with `keep` and gets the fill value otherwise. By default, an extent
 crossing the source image fails. `--clip` trims the output to the source image;
 `--pad-outside` preserves the requested extent and fills absent source pixels.
 These two policies are mutually exclusive. An entirely off-slide ROI still fails.
@@ -142,7 +142,62 @@ Shape masking and padding are performed **lazily per writer-requested block**.
 Whole-slide masks and intermediate TIFFs are never materialized. The report
 records the mask policy, padding, fill value, a SHA-256 digest of the validated
 polygon coordinates, the resolved `input_format` and the source `image_type`.
-Keep the original GeoJSON to reconstruct the polygons.
+Keep the original GeoJSON or request translated annotations with `--output-geojson`.
+
+## Square crops and local GeoJSON
+
+```bash
+omeify crop slide.ome.tiff -o crops/roi.ome.tiff --geojson annotations.geojson \
+  --square --padding 512 --mask-background keep --pad-outside \
+  --shatter by_index --output-geojson --output-json crops/report.json
+```
+
+`--square` works with both `--bounds` and `--geojson`. Omeify rounds the bounds
+outward to pixel edges, expands the shorter dimension equally on both sides
+(any extra pixel goes right or down), then adds padding. For example, a
+600 × 401 pixel envelope gains 99 rows above and 100 below. With 512 pixels
+of padding on each side the result is 1624 × 1624. The square is in level-zero
+pixels even when X and Y have different physical spacing.
+
+Use `--mask-background keep` for surrounding tissue. The default mask still fills
+everything outside the original ROI, including expanded margins. At slide edges,
+`--pad-outside` preserves the full canvas. A `--clip` request that would make a
+square non-square fails before any images are written.
+
+`--output-geojson` works independently of `--square`. Each output series has
+its own coordinate system and gets a separate one-feature FeatureCollection
+beside the TIFF or Zarr store. For example, with two ROIs named Tumor,
+
+| Mode | Image | Companion GeoJSON |
+|---|---|---|
+| Combined | `roi.ome.tiff` | `roi-series-00.geojson`, `roi-series-01.geojson` |
+| `by_index` | `roi-01.ome.tiff`, `roi-02.ome.tiff` | `roi-01.geojson`, `roi-02.geojson` |
+| `by_name` | `roi-Tumor.ome.tiff` | `roi-Tumor-series-00.geojson`, `roi-Tumor-series-01.geojson` |
+
+Single-series products use the image stem alone. Multi-series suffixes use
+the zero-based series within each product. The report records the exact path
+in `outputs[i].regions[j].geojson_path`. Each file installs atomically after
+its image. A later failure leaves completed files in place. Use a distinct
+output stem or directory to avoid collisions with the input GeoJSON.
+
+Each annotation contains only the ROI that defined that crop. Every vertex
+is translated by subtracting the final `source_offset_xy`, including negative
+offsets. `--bounds` supplies the original rectangle. Holes, multipart structure,
+feature IDs and properties are retained. Clipping trims only the raster, so
+vertices can remain outside the exported canvas. Source bounding boxes are
+dropped. The `omeify` context records the local image size and series for reuse
+with `crop`. Review properties for sensitive information before sharing.
+
+```python
+from omeify import crop
+
+report = crop(
+    "slide.ome.tiff", "crops/roi.ome.tiff", geojson="annotations.geojson",
+    square=True, padding=512, mask_background="keep", pad_outside=True,
+    shatter="by_index", output_geojson=True,
+)
+print(report["outputs"][0]["regions"][0]["geojson_path"])
+```
 
 ## Crop GeoJSON
 
@@ -280,7 +335,7 @@ Python's second parameter is now `output_path` rather than `output_base`.
 Positional calls still work, but without shatter they write the exact requested
 path. Change bare prefixes to complete filenames for combined output.
 
-The current report is `omeify.crop/7`. When reading new TIFF crop reports,
+The current report is `omeify.crop/8`. When reading new TIFF crop reports,
 use `outputs[i].regions` and the top-level `channel_mapping` directly.
 `outputs[i].write_report.provenance` is null for TIFF crops. Existing files
 and reports remain unchanged.

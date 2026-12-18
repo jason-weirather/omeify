@@ -1,9 +1,9 @@
 """Named, regional crop exports through the selected OME output writer."""
 from __future__ import annotations
 
+import json
 import logging
 import math
-import os
 from collections.abc import Mapping, Sequence
 from contextlib import ExitStack
 from numbers import Integral
@@ -11,26 +11,31 @@ from pathlib import Path
 from typing import Any
 
 from .channel_selection import (
-    CropChannel, _channel_requests, _resolved_channels,
+    CropChannel,
+    _channel_requests,
+    _resolved_channels,
 )
 from .io._writer.configuration import DEFAULT_JPEG_QUALITY, DEFAULT_JPEG_SUBSAMPLING
 from .io.base import MultichannelImage
+from .io.formats import InputSelection
 from .io.image_metadata import integer
 from .io.ome_multi_series_writer import OMEImageSeries
 from .io.ome_tiff_writer import JPEGSubsampling
-from .io.ome_zarr.store import is_remote, location
+from .io.ome_zarr.store import location
 from .io.output import OutputFormat, image_writer
 from .io.pixel_size import PixelSize
 from .io.resolution import resolve_input_format
-from .io.formats import InputSelection
 from .io.source_reader import open_image
 from .io.spec import ImageType
-from .path_safety import paths_overlap
+from .path_safety import atomic_write_text, check_output_path
 from .regions import (
     MAX_GEOJSON_CHARS,
+    Region,
     ShatterMode,
+    geojson_paths,
     group_outputs,
     load_geojson,
+    local_geojson,
     parse_regions,
     pixel_bounds,
     rectangle_feature,
@@ -74,6 +79,39 @@ def load_crop_document(
     return document, tuple(protected)
 
 
+def _canvas(region: Region, square: bool, padding: int) -> tuple[int, int, int, int]:
+    """Round outward first so that fractional edges cannot produce a one-pixel mismatch."""
+    left, top, right, bottom = region.bounds
+    x0, y0 = math.floor(left), math.floor(top)
+    x1, y1 = math.ceil(right), math.ceil(bottom)
+    if square:
+        side = max(x1 - x0, y1 - y0)
+        x0 -= (side - (x1 - x0)) // 2
+        y0 -= (side - (y1 - y0)) // 2
+        x1, y1 = x0 + side, y0 + side
+    return x0 - padding, y0 - padding, x1 + padding, y1 + padding
+
+
+def _preflight_paths(
+    paths: Sequence[Path], protected: Sequence[str | Path], overwrite: bool,
+) -> None:
+    """Check all sibling products together, including names after series suffixing."""
+    names, resolved, identities = set(), set(), set()
+    for path in paths:
+        check_output_path(path, protected=protected, overwrite=overwrite)
+        target = path.resolve()
+        if path.name.casefold() in names or target in resolved:
+            raise ValueError("Crop destinations alias each other")
+        names.add(path.name.casefold())
+        resolved.add(target)
+        if path.exists():
+            stat = path.stat()
+            identity = stat.st_dev, stat.st_ino
+            if identity in identities:
+                raise ValueError("Crop destinations alias each other")
+            identities.add(identity)
+    if any(parent in resolved for target in resolved for parent in target.parents):
+        raise ValueError("Crop destinations alias each other")
 
 
 def crop(
@@ -87,7 +125,7 @@ def crop(
     intrinsic_only: bool = False, storage_options: dict | None = None,
     shatter: ShatterMode | None = None, clip: bool = False,
     mask_background: MaskBackground = "auto", padding: int = 0,
-    pad_outside: bool = False,
+    pad_outside: bool = False, square: bool = False, output_geojson: bool = False,
     pixel_size: PixelSize | None = None, channel_name_field: str | None = None,
     channels: Sequence[CropChannel] | None = None,
     rename_channels: ChannelRenameMapping | None = None,
@@ -128,7 +166,13 @@ def crop(
     with the same explicit name/index mapping as ``convert``. RGB and labels each
     have one indivisible logical channel. Selection and renaming remain lazy.
 
-    ``padding`` adds source-resolution pixels on all sides of the polygon envelope.
+    ``square=True`` expands the shorter integer dimension, putting any odd pixel
+    on the right or bottom. ``padding`` then adds pixels on every side. Use
+    ``mask_background="keep"`` to fill the expanded area with surrounding tissue.
+    ``output_geojson=True`` writes a local FeatureCollection per output series
+    beside its image, preserving annotation properties. Each region in the
+    returned report then includes its ``geojson_path``.
+
     Out-of-image requests fail unless ``clip=True`` (trim the canvas) or
     ``pad_outside=True`` (fill areas beyond the source). The latter two are
     mutually exclusive. ``mask_background='auto'`` uses white for RGB, zero for
@@ -136,8 +180,8 @@ def crop(
     channels is literal 1.0, not a normalized display value.
     """
     series = integer(series, "series")
-    if any(not isinstance(v, bool) for v in (clip, overwrite, pad_outside)):
-        raise TypeError("clip, overwrite, and pad_outside must be booleans")
+    if any(not isinstance(v, bool) for v in (clip, overwrite, pad_outside, square, output_geojson)):
+        raise TypeError("clip, overwrite, pad_outside, square and output_geojson must be booleans")
     padding = integer(padding, "padding")
     if clip and pad_outside:
         raise ValueError("clip and pad_outside are mutually exclusive")
@@ -152,8 +196,9 @@ def crop(
     source_path = location(input_path)
     document, auxiliary = load_crop_document(bounds=bounds, geojson=geojson)
     protected = [source_path, *auxiliary]
-    regions = parse_regions(document)
+    regions = parse_regions(document, retain_features=output_geojson)
     outputs = group_outputs(regions, output_path, shatter=shatter, output_format=output_format)
+    sidecars = geojson_paths(outputs) if output_geojson else {}
     index_width = max(2, len(str(len(regions))))
     input_format = resolve_input_format(source_path, input_format=input_format)
     reader = open_image(
@@ -200,19 +245,21 @@ def crop(
             raise ValueError("Crop export requires pixel calibration; supply pixel_size explicitly")
         # Preflight every padded extent before opening ANY output writer.
         rectangles = {}
+        clipped = set()
+        mask_required = {}
         for region in regions:
-            x0, y0, x1, y1 = region.bounds
-            padded = (x0 - padding, y0 - padding, x1 + padding, y1 + padding)
-            if pad_outside:
-                # Require at least some source overlap; never write a completely
-                # invented region even when the user permits off-slide padding.
-                pixel_bounds(padded, width, height, clip=True)
-                rectangle = (math.floor(padded[0]),
-                             math.floor(padded[1]),
-                             math.ceil(padded[2]),
-                             math.ceil(padded[3]))
-            else:
-                rectangle = pixel_bounds(padded, width, height, clip=clip)
+            canvas = _canvas(region, square, padding)
+            # Even when padding beyond the slide, require some source overlap.
+            overlap = pixel_bounds(canvas, width, height, clip=clip or pad_outside)
+            rectangle = canvas if pad_outside else overlap
+            if rectangle != canvas:
+                clipped.add(region.index)
+                if square and rectangle[2] - rectangle[0] != rectangle[3] - rectangle[1]:
+                    raise ValueError("Clipping would break the square crop; use --pad-outside")
+            # An integer rectangle can skip masking only without additional margins.
+            mask_required[region.index] = mask_background != "keep" and (
+                not region.is_integer_rectangle or canvas != region.bounds
+            )
             # Prevent an untrusted GeoJSON extent from declaring an impractically
             # huge raster dimension when off-slide padding is enabled.
             if (rectangle[2] - rectangle[0] > 2_147_483_647
@@ -220,14 +267,21 @@ def crop(
                 raise ValueError("Crop output dimensions exceed the supported pixel-edge range")
             rectangles[region.index] = rectangle
         fill_value = mask_fill_value(reader, mask_background)
-        # Integer-edged axis-aligned rectangles require no raster mask. Retain
-        # the original zero-copy crop path (and RGB JPEG default) for them.
-        mask_required = {
-            region.index: (mask_background != "keep"
-                           and (padding != 0 or not region.is_integer_rectangle))
-            for region in regions
-        }
         protected.extend(reader.backing_paths)
+        paths = [path for path, _ in outputs]
+        _preflight_paths([*paths, *sidecars.values()], protected, overwrite)
+        # Render before publishing any products. Sidecars may include identifying
+        # properties, so keep both their contents and paths out of image metadata.
+        annotations = {}
+        if output_geojson:
+            for _, members in outputs:
+                for number, region in enumerate(members):
+                    local = local_geojson(region, rectangles[region.index], number)
+                    text = json.dumps(local, ensure_ascii=False, allow_nan=False)
+                    if len(text) + 1 > MAX_GEOJSON_CHARS:
+                        raise ValueError("Translated GeoJSON exceeds the 8 Mi-character limit")
+                    text.encode("utf-8")  # Reject unpaired surrogates before image I/O.
+                    annotations[region.index] = text
         # Masked RGB crops default to lossless TIFF storage so JPEG cannot bleed
         # boundary colors back into the black/white background. An explicit
         # compression choice is always authoritative (including lossy JPEG).
@@ -237,20 +291,11 @@ def crop(
                 and (any(mask_required.values()) or pad_outside)):
             compression_for_crop = "Deflate"
         writers = []
-        planned_paths: list[Path] = []
-        # Preflight the WHOLE batch, including input aliases and dangling symlinks.
         for path, members in outputs:
-            if any(not is_remote(p) and paths_overlap(path, p) for p in protected):
-                raise ValueError("A crop destination would replace the image or GeoJSON input")
-            if any(paths_overlap(path, p) for p in planned_paths):
-                raise ValueError("Crop destinations alias each other")
-            if path.is_dir():
-                raise IsADirectoryError(path)
-            if not overwrite and os.path.lexists(path):
-                raise FileExistsError(path)
-            planned_paths.append(path)
             writers.append((image_writer(
-                path, output_format=output_format, collection=True, compression=compression_for_crop, tile_size=tile_size, pyramid_levels=pyramid_levels,
+                path, output_format=output_format, collection=True,
+                compression=compression_for_crop, tile_size=tile_size,
+                pyramid_levels=pyramid_levels,
                 jpeg_quality=jpeg_quality, jpeg_subsampling=jpeg_subsampling,
                 max_workers=max_workers, overwrite=overwrite, cache_directory=cache_directory,
             ), members))
@@ -299,11 +344,7 @@ def crop(
                                 "output_series": output_series, "output_name": name,
                                 "bounds": [x0, y0, x1, y1],
                                 "requested_bounds": list(region.bounds),
-                                "clipped": (clip and (
-                                    region.bounds[0] - padding < 0 or
-                                    region.bounds[1] - padding < 0 or
-                                    region.bounds[2] + padding > width or
-                                    region.bounds[3] + padding > height)),
+                                "clipped": region.index in clipped,
                                 "source_offset_xy": [x0, y0],
                                 "geometry_type": region.geometry_type,
                                 "geometry_sha256": region.geometry_sha256,
@@ -317,11 +358,31 @@ def crop(
                             write_report = writer.write(entries, provenance=provenance)
                         else:
                             write_report = writer.write(entries)
+                    if output_geojson:
+                        for record in roi_records:
+                            index = record["input_index"]
+                            path = sidecars[index]
+                            try:
+                                atomic_write_text(
+                                    path, annotations[index], overwrite=overwrite,
+                                    protected=protected,
+                                )
+                            except (OSError, ValueError) as exc:
+                                raise OSError(
+                                    f"Image {writer.path} completed but GeoJSON "
+                                    f"{path} failed: {exc}"
+                                ) from exc
+                        # Detach report-only fields from any retained Zarr provenance.
+                        roi_records = [
+                            {**record, "geojson_path": str(sidecars[record["input_index"]])}
+                            for record in roi_records
+                        ]
                     results.append({"path": str(writer.path), "regions": roi_records,
                                     "write_report": write_report})
     report = {
         "input_path": str(source_path), "input_format": input_format, "image_type": resolved_type,
-        "output_path": str(output_path), "clip": clip, "outputs": results, **crop_details,
+        "output_path": str(output_path), "clip": clip, "square": square,
+        "outputs": results, **crop_details,
     }
     if output_format == "ome_tiff":
         report.update(source_grid)

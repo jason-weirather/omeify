@@ -446,8 +446,8 @@ storage defaults or numeric mutation algorithms. The shared image descriptor gai
 and level offsets; existing callers need not supply them. There is no long/wide
 parallel image API or file-only wrapper forced onto remote stores.
 
-In 0.31 the 2D operation reports use `omeify.convert/3`, `omeify.mutate/3`
-and `omeify.crop/7`. The [report guide](reports.md#input-formats-and-image-types-in-031)
+The current 2D operation reports use `omeify.convert/3`, `omeify.mutate/3`
+and `omeify.crop/8`. The [report guide](reports.md#input-formats-and-image-types-in-031)
 lists input format and image type fields. Direct TIFF writer identifiers
 stay unchanged. Zarr
 records use `omeify.zarr_write/1`, `omeify.zarr_collection/1`, and
