@@ -32,6 +32,7 @@ from .io.source_reader import open_image
 from .io.spec import ImageType
 from .io.plain_tiff import PlainTiffReader
 from .provenance import readable_runtime
+from .progress import with_progress
 from .reports import complete_report
 from .io.output import OutputFormat, image_writer
 from .workflow import (
@@ -49,6 +50,7 @@ LOGGER = logging.getLogger(__name__)
 DownsampleMethod = Literal["mean", "nearest"]
 
 
+@with_progress
 def convert(
     input_path: str | Path,
     output_path: str | Path,
@@ -82,8 +84,11 @@ def convert(
     software: str | None = None,
     overwrite: bool = True,
     cache_directory: str | Path | None = None,
+    verbose: bool = False,
 ) -> dict[str, object]:
     """Normalize one supported image into a canonical OME-TIFF or OME-Zarr product.
+
+    Set verbose=True to show progress in the notebook or terminal.
 
     This is the public Python counterpart to ``omeify convert``. Source-format
     readers live in :mod:`omeify.io`; this function only selects the reader,

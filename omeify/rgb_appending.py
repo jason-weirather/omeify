@@ -14,6 +14,7 @@ from .io.output import OutputFormat, image_writer
 from .io.resolution import resolve_input_format
 from .io.source_reader import open_image
 from .io.spec import ImageType
+from .progress import with_progress
 from .reports import complete_report
 from .rgb_encoding import RGBStorage, encode_rgb, validate_rgb_storage
 from .workflow import validate_image_paths
@@ -93,6 +94,7 @@ class _AppendRGBSource(BorrowedSource):
         return result
 
 
+@with_progress
 def append_rgb(
     input_path: str | Path, rgb_path: str | Path, output_path: str | Path, *,
     input_format: PlanarSelection = "auto", output_format: OutputFormat = "ome_tiff",
@@ -108,8 +110,11 @@ def append_rgb(
     tile_size: int | None = None, pyramid_levels: int | None = None,
     max_workers: int | None = None, cache_directory: str | Path | None = None,
     overwrite: bool = False,
+    verbose: bool = False,
 ) -> dict:
     """Append registered uint8 RGB as three scalar channels in a new CYX image.
+
+    Set verbose=True to show progress in the notebook or terminal.
 
     The first input defines dtype, channel order and calibration. Both inputs
     must already share a calibrated grid. No registration, resizing, intensity

@@ -26,6 +26,7 @@ from .io.pixel_size import PixelSize
 from .io.resolution import resolve_input_format
 from .io.source_reader import open_image
 from .io.spec import ImageType
+from .progress import ProgressLogger, with_progress
 from .reports import complete_report
 from .rgb_encoding import RGB_STORAGE_DTYPES, RGBStorage, validate_rgb_storage
 from .workflow import validate_image_paths
@@ -86,12 +87,17 @@ def _resolved_encoding(
         LOGGER.info("Checking selected uint16 RGB channels for samples above 255")
         height, width = image.spatial_shape
         step = 1024
+        progress = ProgressLogger(LOGGER, "Checking RGB range", height * width, unit="px")
+        checked = 0
         for y in range(0, height, step):
             for x in range(0, width, step):
                 block = image.read_region(
                     y, min(y + step, height), x, min(x + step, width), level=0, channels=indices,
                 )
+                checked += block.shape[1] * block.shape[2]
+                progress.update(checked)
                 if block.max() > 255:
+                    progress.close()
                     return "high-byte"
     return "native"
 
@@ -266,6 +272,7 @@ def probe_rgb(
         }
 
 
+@with_progress
 def extract_rgb(
     input_path: str | Path, output_path: str | Path, *,
     input_format: PlanarSelection = "auto", output_format: OutputFormat = "ome_tiff",
@@ -282,8 +289,11 @@ def extract_rgb(
     tile_size: int | None = None,
     pyramid_levels: int | None = None, max_workers: int | None = None,
     overwrite: bool = True, cache_directory: str | Path | None = None,
+    verbose: bool = False,
 ) -> dict:
     """Write an 8-bit RGB image from three scalar channels with an explicit policy.
+
+    Set verbose=True to show progress in the notebook or terminal.
 
     ``auto`` uses exact 0..255 integers (``native``), except for uint16 sources
     with any selected sample above 255, where it chooses ``high-byte`` to undo

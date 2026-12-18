@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import itertools
+import logging
 import math
 import os
 import shutil
@@ -15,6 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
+from omeify.progress import ProgressLogger
 from omeify.reports import complete_report
 from .._writer.precision import round_float32_mantissa
 from ..dataset import open_dataset
@@ -160,8 +162,15 @@ def write_zarr_dataset(writer, dataset, *, pyramid_axes="xy", pyramid_factors=No
                 # One source/working block at a time. Upstream Zarr owns codec
                 # and store concurrency; this path does not multiply it by an
                 # additional plane/thread pool.
+                channels = spec.logical_channel_count if i == 0 else components
+                total = (spec.size_t * channels * math.ceil(depth / chunk_z)
+                         * math.ceil(height / writer.tile_size) * math.ceil(width / writer.tile_size))
+                progress = ProgressLogger(
+                    logging.getLogger(__name__), f"Writing OME-Zarr level {i}", total, unit="blocks"
+                )
+                completed = 0
                 for t in range(spec.size_t):
-                    for c in range(spec.logical_channel_count if i==0 else components):
+                    for c in range(channels):
                         for z0 in range(0,depth,chunk_z):
                             z1=min(depth,z0+chunk_z)
                             for y0,y1,x0,x1 in _tiles(height,width,writer.tile_size):
@@ -187,6 +196,9 @@ def write_zarr_dataset(writer, dataset, *, pyramid_axes="xy", pyramid_factors=No
                                         array[t,sample,z0:z1,y0:y1,x0:x1]=reduced[...,sample]
                                 else:
                                     array[t,c,z0:z1,y0:y1,x0:x1]=reduced
+                                completed += 1
+                                progress.update(completed)
+                progress.finish()
                 readers.clear_cache()
             attrs=dataset_attributes(source,plan,method=method,windows=_windows(arrays[-1],spec.is_rgb),
                                      bits=writer.float32_mantissa_bits)

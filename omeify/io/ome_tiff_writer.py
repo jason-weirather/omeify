@@ -23,6 +23,7 @@ from omeify.io._writer.single_verification import verify_single_output
 from omeify.io.base import Image
 from omeify.io.image_planes import ImagePlaneSource, output_image, protect_source_paths
 from omeify.io.rgb_color import check_canonical_icc, color_management_report
+from omeify.progress import with_progress
 from omeify.reports import complete_report
 from omeify.utils.generate_ome_xml import generate_ome_xml
 
@@ -85,8 +86,10 @@ class OMETiffWriter:
     def path(self) -> Path:
         return self._settings.output_path
 
+    @with_progress
     def write(
         self, image: Image, *, level: int | None = None, preserved_rois=None,
+        verbose: bool = False,
     ) -> dict[str, object]:
         """Write the working grid of an open Image, tile by tile.
 
@@ -101,7 +104,10 @@ class OMETiffWriter:
         with output_image(image, level=level, preserve_roi_grid=preserve_grid) as normalized:
             return self._write_normalized(normalized, preserved_rois=preserved_rois)
 
-    def write_dataset(self, dataset, *, preserved_rois=None) -> dict[str, object]:
+    @with_progress
+    def write_dataset(
+        self, dataset, *, preserved_rois=None, verbose: bool = False,
+    ) -> dict[str, object]:
         """Stream an explicitly selected Z/T dataset with per-plane XY pyramids."""
         from .dataset_writer import write_tiff_dataset
         return write_tiff_dataset(self, dataset, preserved_rois=preserved_rois)
@@ -278,7 +284,10 @@ class TemporaryOMETiffWriter:
             raise
         return self
 
-    def write(self, image: Image, *, level: int | None = None) -> dict[str, object]:
+    @with_progress
+    def write(
+        self, image: Image, *, level: int | None = None, verbose: bool = False,
+    ) -> dict[str, object]:
         if self._writer is None:
             raise RuntimeError("Enter TemporaryOMETiffWriter before writing")
         return self._writer.write(image, level=level)

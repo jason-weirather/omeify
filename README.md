@@ -597,6 +597,27 @@ independently, so it is **not** a neutral conversion or cohort normalization.
 Keep these numerical changes separate from ordinary `convert`.
 [Mutation options][commands] documents the mappings and precision policy.
 
+### Progress in Python and Jupyter
+
+Pass `verbose=True` to show progress for a single call. For example, after
+registering H&E to the panel grid, run this notebook cell.
+
+```python
+from omeify import append_rgb
+
+report = append_rgb(
+    "panel.ome.tif", "he.registered.ome.tif", "panel.with-he.ome.tif",
+    verbose=True,
+)
+```
+
+The same option works with `convert`, `crop`, `concat`, `mutate`, `extract_rgb`
+and the writers' `write` and `write_dataset` methods. It defaults to `False`.
+Omeify uses tqdm for notebook or terminal bars and leaves your logging settings
+alone. Each bar tracks a stage such as scanning a channel, streaming TIFF tiles
+or writing a Zarr level. Wait for the call to return before using the verified
+output. The returned report is unchanged.
+
 ### Reports and command help
 
 Writing commands use **`-o` / `--output`** for their destination and print a

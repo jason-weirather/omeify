@@ -17,6 +17,7 @@ from .io.image_metadata import integer
 from .io.ome_multi_series_writer import OMEImageSeries, OMEMultiSeriesWriter
 from .io.ome_tiff_reader import OMETiffReader
 from .path_safety import check_output_path
+from .progress import with_progress
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +66,7 @@ def _source_downsample(reader: OMETiffReader) -> str:
     return "mean"
 
 
+@with_progress
 def concat(
     inputs: Sequence[ConcatSeries],
     output_path: str | Path,
@@ -75,8 +77,11 @@ def concat(
     max_workers: int | None = None,
     cache_directory: str | Path | None = None,
     overwrite: bool = True,
+    verbose: bool = False,
 ) -> dict[str, object]:
     """Write an ordered collection using lossless TIFF compression.
+
+    Set verbose=True to show progress in the notebook or terminal.
 
     ``ConcatSeries(path, index)`` retains the source OME Image name when present;
     ``ConcatSeries(path, index, name)`` overrides it. Source files may repeat and

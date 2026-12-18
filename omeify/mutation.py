@@ -33,6 +33,7 @@ from .io.formats import MUTATION_INPUT_FORMATS, MutationSelection
 from .io.source_reader import open_image
 from .io.spec import ImageType
 from .provenance import readable_runtime
+from .progress import with_progress
 from .reports import complete_report
 from .io.output import OutputFormat, image_writer
 from .workflow import (
@@ -50,6 +51,7 @@ LOGGER = logging.getLogger(__name__)
 FLOAT32_PRECISION_MUTATION_PROTOCOL_VERSION = "1.0"
 
 
+@with_progress
 def mutate(
     input_path: str | Path,
     output_path: str | Path,
@@ -86,8 +88,11 @@ def mutate(
     software: str | None = None,
     overwrite: bool = True,
     cache_directory: str | Path | None = None,
+    verbose: bool = False,
 ) -> dict[str, object]:
     """Write an explicitly pixel-mutated OME image from one planar float source.
+
+    Set verbose=True to show progress in the notebook or terminal.
 
     Exactly one mutation is selected:
 

@@ -14,7 +14,7 @@ from typing import Self
 
 import numpy as np
 
-from omeify.progress import ProgressLogger
+from omeify.progress import ProgressLogger, with_progress
 from omeify.provenance import canonical_provenance
 from omeify.reports import complete_report, validate_report
 
@@ -357,13 +357,15 @@ class OMEZarrWriter:
         finally:
             plain.store.close()
 
-    def write(self, image: Image, *, level: int | None = None):
+    @with_progress
+    def write(self, image: Image, *, level: int | None = None, verbose: bool = False):
         """Write the working grid or select a stored level within this footprint."""
         with output_image(image, level=level) as normalized:
             return self._write_normalized(normalized)
 
+    @with_progress
     def write_dataset(self, dataset, *, pyramid_axes="xy", pyramid_factors=None,
-                      chunk_z=1, max_block_bytes=64*1024*1024):
+                      chunk_z=1, max_block_bytes=64*1024*1024, verbose: bool = False):
         """Stream Z/T plus explicit XY/XYZ spatial reductions; never reduce T/C.
 
         Dataset encoding keeps one working block on this thread; Zarr owns its
@@ -390,7 +392,9 @@ class OMEZarrWriter:
 
 class OMEZarrCollectionWriter(OMEZarrWriter):
     """Ordered heterogeneous images using NGFF's transitional collection layout."""
-    def write(self, images: Sequence[OMEImageSeries], *, provenance=None):
+    @with_progress
+    def write(self, images: Sequence[OMEImageSeries], *, provenance=None,
+              verbose: bool = False):
         from contextlib import ExitStack
 
         with ExitStack() as stack:
@@ -483,7 +487,8 @@ class TemporaryOMEZarrWriter:
         self.path = Path(self._temporary.name) / "image.ome.zarr"
         return self
 
-    def write(self, image: Image, *, level: int | None = None):
+    @with_progress
+    def write(self, image: Image, *, level: int | None = None, verbose: bool = False):
         if self._temporary is None:
             raise RuntimeError("Use TemporaryOMEZarrWriter inside a context")
         return OMEZarrWriter(self.path, **self.settings).write(image, level=level)

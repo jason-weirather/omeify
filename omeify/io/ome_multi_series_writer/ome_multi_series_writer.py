@@ -21,6 +21,7 @@ from omeify.io._writer.configuration import (
 from omeify.io.base import Image
 from omeify.io.image_planes import protect_source_paths
 from omeify.io.rgb_color import check_canonical_icc, color_management_report
+from omeify.progress import with_progress
 from omeify.provenance import canonical_provenance
 from omeify.reports import complete_report
 from omeify.utils.generate_ome_xml import (
@@ -87,11 +88,13 @@ class OMEMultiSeriesWriter:
     def __repr__(self) -> str:
         return f"{type(self).__name__}(path={str(self.path)!r})"
 
+    @with_progress
     def write(
         self,
         series: Sequence[OMEImageSeries],
         *,
         provenance: Mapping[str, object] | None = None,
+        verbose: bool = False,
     ) -> dict[str, object]:
         """Write all series and return one structured construction report."""
 

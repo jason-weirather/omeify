@@ -40,6 +40,7 @@ from .regions import (
     pixel_bounds,
     rectangle_feature,
 )
+from .progress import with_progress
 from .reports import complete_report
 from .roi_raster import MaskBackground, geometry_crop, mask_fill_value
 from .workflow import (
@@ -151,6 +152,7 @@ def _preflight_paths(
         raise ValueError("Crop destinations alias each other")
 
 
+@with_progress
 def crop(
     input_path: str | Path, output_path: str | Path, *,
     bounds: Sequence[int] | None = None,
@@ -172,8 +174,11 @@ def crop(
     overwrite: bool = True, cache_directory: str | Path | None = None,
     jpeg_quality: int = DEFAULT_JPEG_QUALITY,
     jpeg_subsampling: JPEGSubsampling = DEFAULT_JPEG_SUBSAMPLING,
+    verbose: bool = False,
 ) -> dict[str, Any]:
     """Export full-resolution rectangles into one named, ordered OME image collection.
+
+    Set verbose=True to show progress in the notebook or terminal.
 
     Supply exactly one of integer ``bounds=(x0,y0,x1,y1)`` or pixel-coordinate
     ``geojson`` (a dict/list or a JSON file path). Float geometry edges are rounded
