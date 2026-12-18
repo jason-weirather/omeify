@@ -65,7 +65,9 @@ def pixel_bounds(
     if x1 <= x0 or y1 <= y0:
         raise ValueError("Region bounds must have positive width and height")
     if not clip and (x0 < 0 or y0 < 0 or x1 > width or y1 > height):
-        raise ValueError("Region is outside the image; use --clip / clip=True explicitly")
+        raise ValueError(
+            "Region is outside the image. Use --pad-outside to keep the canvas or --clip to trim."
+        )
     x0, y0 = max(0, math.floor(x0)), max(0, math.floor(y0))
     x1, y1 = min(width, math.ceil(x1)), min(height, math.ceil(y1))
     if x0 >= x1 or y0 >= y1:
@@ -93,7 +95,7 @@ def _geometry_polygons(geometry: Any, *, depth: int = 0) -> PolygonGeometry:
     if depth > 16 or not isinstance(geometry, dict) or "crs" in geometry:
         raise ValueError("Expected bounded pixel-coordinate geometry without a CRS")
     kind = geometry.get("type")
-    if kind in {"GeometryCollection", "MultiPolygon"}:
+    if kind in ("GeometryCollection", "MultiPolygon"):
         children = geometry.get("geometries" if kind == "GeometryCollection" else "coordinates")
         if not isinstance(children, list) or not children:
             raise ValueError("Empty or invalid geometry collection")
@@ -160,6 +162,17 @@ def parse_regions(
     Retain a detached snapshot only when exporting translated annotations.
     Only properties.name (or a bare geometry's name) controls grouping, never class labels.
     """
+    items = region_items(value)
+    if isinstance(value, Mapping) and "crs" in value:
+        raise ValueError("Geographic CRS declarations are not supported; use level-zero pixels")
+    if not items:
+        raise ValueError(f"Expected between 1 and {MAX_REGIONS} regions")
+    return tuple(parse_region(item, index, retain_features=retain_features)
+                 for index, item in enumerate(items, 1))
+
+
+def region_items(value: Mapping[str, Any] | list[Any]) -> list[Any]:
+    """Share document limits and top-level grouping between inspection and export."""
     # Snapshot and bound caller-owned Python data, rejecting cycles and non-JSON values.
     try:
         text = json.dumps(value, allow_nan=False, ensure_ascii=False)
@@ -169,39 +182,38 @@ def parse_regions(
     if isinstance(value, list):
         items = value
     else:
-        if "crs" in value:
-            raise ValueError("Geographic CRS declarations are not supported; use level-zero pixels")
         kind = value.get("type")
         items = (value.get("features") if kind == "FeatureCollection" else
                  value.get("geometries") if kind == "GeometryCollection" else [value])
-    if not isinstance(items, list) or not 1 <= len(items) <= MAX_REGIONS:
+    if not isinstance(items, list) or len(items) > MAX_REGIONS:
         raise ValueError(f"Expected between 1 and {MAX_REGIONS} regions")
-    result = []
-    for index, item in enumerate(items, 1):
-        if not isinstance(item, dict) or "crs" in item:
-            raise ValueError(f"Region {index} is not a pixel-coordinate GeoJSON object")
-        props = item.get("properties")
-        if props is None:
-            props = {}
-        if not isinstance(props, dict):
-            raise ValueError(f"Region {index} properties must be an object or null")
-        name = props.get("name", item.get("name"))
-        if name is not None and not isinstance(name, str):
-            raise ValueError(f"Region {index} name must be a string")
-        name = name.strip() if name else None
-        geometry = item.get("geometry") if item.get("type") == "Feature" else item
-        polygons = _geometry_polygons(geometry)
-        points = [point for polygon in polygons for ring in polygon for point in ring]
-        xs, ys = zip(*points)
-        bounds = (min(xs), min(ys), max(xs), max(ys))
-        if bounds[0] >= bounds[2] or bounds[1] >= bounds[3]:
-            raise ValueError(f"Region {index} has an empty bounding rectangle")
-        digest = sha256(json.dumps(polygons, separators=(",", ":"),
-                                    allow_nan=False).encode("utf-8")).hexdigest()
-        snapshot = json.dumps(item, ensure_ascii=False) if retain_features else None
-        result.append(Region(index, name or None, bounds, polygons, geometry["type"],
-                             digest, snapshot))
-    return tuple(result)
+    return items
+
+
+def parse_region(item: Any, index: int, *, retain_features: bool = False) -> Region:
+    """Validate one member so inspection can diagnose failures in input order."""
+    if not isinstance(item, dict) or "crs" in item:
+        raise ValueError(f"Region {index} is not a pixel-coordinate GeoJSON object")
+    props = item.get("properties")
+    if props is None:
+        props = {}
+    if not isinstance(props, dict):
+        raise ValueError(f"Region {index} properties must be an object or null")
+    name = props.get("name", item.get("name"))
+    if name is not None and not isinstance(name, str):
+        raise ValueError(f"Region {index} name must be a string")
+    name = name.strip() if name else None
+    geometry = item.get("geometry") if item.get("type") == "Feature" else item
+    polygons = _geometry_polygons(geometry)
+    points = [point for polygon in polygons for ring in polygon for point in ring]
+    xs, ys = zip(*points, strict=True)
+    bounds = (min(xs), min(ys), max(xs), max(ys))
+    if bounds[0] >= bounds[2] or bounds[1] >= bounds[3]:
+        raise ValueError(f"Region {index} has an empty bounding rectangle")
+    digest = sha256(json.dumps(polygons, separators=(",", ":"),
+                                allow_nan=False).encode("utf-8")).hexdigest()
+    snapshot = json.dumps(item, ensure_ascii=False) if retain_features else None
+    return Region(index, name or None, bounds, polygons, geometry["type"], digest, snapshot)
 
 
 def local_geojson(

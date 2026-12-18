@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jason-weirather/omeify/schemas/geojson_inspection.schema.json",
+  "title": "Omeify GeoJSON inspection report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "format", "path", "size_bytes", "detail", "document_type", "feature_count",
+    "bounds", "crop_compatible", "diagnostics", "raster_pixels_examined", "against", "coordinate_context"
+  ],
+  "properties": {
+    "schema": {"const": "omeify.geojson_inspect/1"},
+    "format": {"const": "GeoJSON"},
+    "path": {"type": "string", "minLength": 1},
+    "size_bytes": {"$ref": "#/$defs/count"},
+    "detail": {"type": "integer", "minimum": 0, "maximum": 3},
+    "document_type": {"type": "string", "minLength": 1},
+    "feature_count": {"$ref": "#/$defs/count"},
+    "bounds": {"$ref": "#/$defs/bounds"},
+    "crop_compatible": {"type": "boolean"},
+    "diagnostics": {"type": "array", "items": {"type": "string"}},
+    "raster_pixels_examined": {"const": false},
+    "coordinate_context": {
+      "type": ["object", "null"], "additionalProperties": false,
+      "required": ["coordinate_system", "image_size", "series"],
+      "properties": {
+        "coordinate_system": {"const": "level0_pixels"},
+        "image_size": {"$ref": "#/$defs/against/properties/image_size"},
+        "series": {"$ref": "#/$defs/count"}
+      }
+    },
+    "against": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/against"}]},
+    "summary": {"$ref": "#/$defs/summary"},
+    "features": {"type": "array", "items": {"$ref": "#/$defs/feature"}},
+    "foreign_members": {"type": "object"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"detail": {"minimum": 1}}},
+      "then": {"required": ["summary"]},
+      "else": {"properties": {"summary": false}}
+    },
+    {
+      "if": {"properties": {"detail": {"minimum": 2}}},
+      "then": {"required": ["features"]},
+      "else": {"properties": {"features": false}}
+    },
+    {
+      "if": {"properties": {"detail": {"const": 3}}},
+      "then": {
+        "required": ["foreign_members"],
+        "properties": {"features": {"items": {"required": ["properties", "id", "foreign_members"]}}}
+      },
+      "else": {
+        "properties": {
+          "foreign_members": false,
+          "features": {"items": {"properties": {"properties": false, "id": false, "foreign_members": false}}}
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "optional_count": {"type": ["integer", "null"], "minimum": 0},
+    "frequencies": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}},
+    "bounds": {
+      "type": ["array", "null"], "minItems": 4, "maxItems": 4, "items": {"type": "number"}
+    },
+    "summary": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "geometry_types", "names", "classifications", "missing_names",
+        "missing_classifications", "holes", "vertices"
+      ],
+      "properties": {
+        "geometry_types": {"$ref": "#/$defs/frequencies"},
+        "names": {"$ref": "#/$defs/frequencies"},
+        "classifications": {"$ref": "#/$defs/frequencies"},
+        "missing_names": {"$ref": "#/$defs/count"},
+        "missing_classifications": {"$ref": "#/$defs/count"},
+        "holes": {"$ref": "#/$defs/count"},
+        "vertices": {"$ref": "#/$defs/count"}
+      }
+    },
+    "feature": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "index", "name", "classification", "geometry_type", "bounds", "width", "height",
+        "vertices", "holes", "crop_compatible", "diagnostic", "location", "crop_bounds"
+      ],
+      "properties": {
+        "index": {"type": "integer", "minimum": 1},
+        "name": {"type": ["string", "null"]},
+        "classification": {"type": ["string", "null"]},
+        "geometry_type": {"type": "string"},
+        "bounds": {"$ref": "#/$defs/bounds"},
+        "width": {"$ref": "#/$defs/optional_count"},
+        "height": {"$ref": "#/$defs/optional_count"},
+        "vertices": {"$ref": "#/$defs/count"},
+        "holes": {"$ref": "#/$defs/count"},
+        "crop_compatible": {"type": "boolean"},
+        "diagnostic": {"type": ["string", "null"]},
+        "location": {"enum": ["inside", "partial", "outside", null]},
+        "crop_bounds": {
+          "type": ["array", "null"], "minItems": 4, "maxItems": 4, "items": {"type": "integer"}
+        },
+        "properties": {"type": ["object", "null"]},
+        "id": {},
+        "foreign_members": {"type": "object"}
+      }
+    },
+    "against": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "path", "input_format", "image_type", "series", "group", "z", "t", "image_size", "pixel_size",
+        "square", "padding", "clip", "pad_outside", "inside", "partial", "outside", "unavailable"
+      ],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "input_format": {"$ref": "report_common.schema.json#/$defs/input_format"},
+        "image_type": {"$ref": "report_common.schema.json#/$defs/image_type"},
+        "series": {"$ref": "#/$defs/count"},
+        "group": {"type": "string"},
+        "z": {"$ref": "#/$defs/optional_count"},
+        "t": {"$ref": "#/$defs/optional_count"},
+        "image_size": {
+          "type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer", "minimum": 1}
+        },
+        "pixel_size": {"anyOf": [{"type": "null"}, {"$ref": "report_common.schema.json#/$defs/pixel_size"}]},
+        "square": {"type": "boolean"},
+        "padding": {"$ref": "#/$defs/count"},
+        "clip": {"type": "boolean"},
+        "pad_outside": {"type": "boolean"},
+        "inside": {"$ref": "#/$defs/count"},
+        "partial": {"$ref": "#/$defs/count"},
+        "outside": {"$ref": "#/$defs/count"},
+        "unavailable": {"$ref": "#/$defs/count"}
+      }
+    }
+  }
+}

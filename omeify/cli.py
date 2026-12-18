@@ -21,6 +21,7 @@ from omeify.dtype_mutation import (
     RANGE_MODES,
     TARGET_DTYPES,
 )
+from omeify.geojson_inspection import GeoJSONInspector, looks_like_geojson
 from omeify.inspection import TiffInspector
 from omeify.io._writer.configuration import DEFAULT_JPEG_QUALITY, DEFAULT_JPEG_SUBSAMPLING
 from omeify.io.formats import INPUT_SELECTIONS, MUTATION_SELECTIONS, PLANAR_SELECTIONS
@@ -46,11 +47,11 @@ _INDEX_KEY = re.compile(r"0|[1-9][0-9]*")
 def source_options(formats: tuple[str, ...] = INPUT_SELECTIONS, *, inspection: bool = False):
     """Keep format selection, interpretation and validation uniform across commands."""
     series_help = (
-        "Select a series for --images (default all) or OME-Zarr diagnostics (default 0)."
+        "Series for --images (default all), --against or Zarr diagnostics (default 0)."
         if inspection else "Zero-based input series."
     )
-    images_only = " Requires --images." if inspection else ""
-    axis_help = "OME-Zarr diagnostics only. Omit with --images." if inspection else None
+    images_only = " Requires --images or --against." if inspection else ""
+    axis_help = "For --against or OME-Zarr diagnostics. Omit with --images." if inspection else None
 
     def decorate(function):
         for option in reversed((
@@ -1142,7 +1143,15 @@ def extract_rgb_command(
 
 
 @main.command("inspect", context_settings=_CONTEXT_SETTINGS)
-@source_options(inspection=True)
+@source_options((*INPUT_SELECTIONS, "geojson"), inspection=True)
+@click.option("--against", metavar="IMAGE", help="Check GeoJSON against a level-zero image grid.")
+@click.option("--against-format", type=click.Choice(INPUT_SELECTIONS), default="auto",
+              metavar="FORMAT", help="Override image detection for --against.")
+@click.option("--square", is_flag=True, help="Check square crop extents with --against.")
+@click.option("--padding", type=click.IntRange(min=0), default=0,
+              help="Check this many extra pixels per side with --against.")
+@click.option("--clip", is_flag=True, help="Check cropped extents trimmed to --against.")
+@click.option("--pad-outside", is_flag=True, help="Allow off-slide padding with --against.")
 @click.argument(
     "input_path",
     type=str,
@@ -1153,7 +1162,8 @@ def extract_rgb_command(
     type=click.IntRange(min=0, max=3),
     default=1,
     show_default=True,
-    help="0=file/series, 1=levels+OME, 2=pages/frames or storage, 3=tags and vendor metadata.",
+    help="0=file/series, 1=levels+OME or annotation counts, 2=storage or features, "
+         "3=tags and metadata or properties.",
 )
 @click.option(
     "--json",
@@ -1180,6 +1190,8 @@ def extract_rgb_command(
               help="List reader-visible images, channels, usable levels and Z/T selectors.")
 @click.option("-v", "--verbose", count=True, help="Progress on stderr; repeat for diagnostic logs.")
 def inspect_command(
+    against: str | None, against_format: str, square: bool, padding: int,
+    clip: bool, pad_outside: bool,
     group: str, z: int | None, t: int | None, image_type: ImageType | None,
     require_image_type: ImageType | None, intrinsic_only: bool,
     input_path: str,
@@ -1194,7 +1206,11 @@ def inspect_command(
     series: int,
     verbose: int,
 ) -> None:
-    """Inspect TIFF, NDPIS, CZI, iSyntax or OME-Zarr structure and metadata without decoding pixels.
+    """Inspect images or GeoJSON annotations without decoding pixels.
+
+    Use inspect regions.geojson --against slide.ome.tif to check crop geometry.
+    Add -d 2 for per-feature bounds. Failed --against checks emit the report
+    and exit with status 1.
 
     By default, show the native container structure. Use --images for a
     common summary of readable images, calibrated levels and channels.
@@ -1208,6 +1224,45 @@ def inspect_command(
     ctx = click.get_current_context()
     if show_miti and as_json:
         raise click.UsageError("--show-miti is a text-table option; omit --json")
+    if against is None and any(
+        ctx.get_parameter_source(key) != click.core.ParameterSource.DEFAULT
+        for key in ("against_format", "square", "padding", "clip", "pad_outside")
+    ):
+        raise click.UsageError("Crop settings and --against-format require --against IMAGE")
+    if input_format == "auto" and isinstance(input_path, Path):
+        try:
+            if looks_like_geojson(input_path):
+                input_format = "geojson"
+        except OSError as exc:
+            raise click.ClickException(escape_terminal(str(exc))) from exc
+    if input_format == "geojson":
+        if images or show_miti:
+            raise click.UsageError("GeoJSON inspection does not accept --images or --show-miti")
+        if against is None and any(
+            ctx.get_parameter_source(key) != click.core.ParameterSource.DEFAULT
+            for key in ("series", "group", "z", "t", "image_type", "require_image_type",
+                        "channel_name_field", "intrinsic_only")
+        ):
+            raise click.UsageError("GeoJSON image selectors require --against IMAGE")
+        if clip and pad_outside:
+            raise click.UsageError("--clip and --pad-outside are mutually exclusive")
+        try:
+            inspector = GeoJSONInspector(
+                input_path, detail=detail, max_text_length=max_text_length or None,
+                against=against, against_format=against_format, series=series, group=group,
+                z=z, t=t, image_type=image_type, require_image_type=require_image_type,
+                channel_name_field=channel_name_field, intrinsic_only=intrinsic_only,
+                square=square, padding=padding, clip=clip, pad_outside=pad_outside,
+            )
+            rendered = inspector.to_json() if as_json else inspector.render_text()
+        except Exception as exc:
+            raise click.ClickException(escape_terminal(str(exc))) from exc
+        _write_or_echo(rendered, output, protected=inspector.backing_paths)
+        if against is not None and not inspector.report["crop_compatible"]:
+            ctx.exit(1)
+        return
+    if against is not None:
+        raise click.UsageError("--against requires GeoJSON as INPUT_PATH")
     if not images:
         if channel_name_field is not None:
             raise click.UsageError("--channel-name-field requires --images")

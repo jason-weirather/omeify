@@ -219,7 +219,7 @@ Each command has a distinct job:
 
 | Command | Purpose |
 |---|---|
-| `omeify inspect` | Examine TIFF, NDPIS, CZI, iSyntax, or OME-Zarr structure, channels, calibration, and metadata without decoding image pixels. |
+| `omeify inspect` | Inspect image metadata or GeoJSON annotations. Check crop bounds against an image without decoding pixels. |
 | `omeify convert` | Reconstruct the selected image/series in OME-TIFF or OME-Zarr; preserve its Z/T extent and scalar intensity scale by default. |
 | `omeify crop` | Export pixel-coordinate rectangles or GeoJSON regions, optionally selecting/relabeling channels. |
 | `omeify extract-rgb` | Reconstruct a real RGB image from three named scalar channels, with explicit bit-depth/background policies. |
@@ -425,6 +425,21 @@ including JPEG-decoded YCbCr, use the shared regional reader. Omeify rebuilds
 output pyramids. RGB output uses JPEG by default. Choose
 `--compression Deflate` for lossless encoding of the decoded, color-managed
 pixels. See [generic TIFF limits and calibration](docs/reference.md#generic-rgb-tiff).
+
+### Inspect annotations before cropping
+
+```bash
+omeify inspect regions.geojson
+omeify inspect regions.geojson --against slide.ome.tif -d 2
+omeify inspect regions.geojson --against slide.ome.tif --square --padding 512 \
+  --pad-outside -d 2 --json -o check.json
+```
+
+The default summary counts geometry types, names and classifications.
+With `--against`, Omeify checks the selected image grid and reports which
+crop extents cross the slide edges. It writes the report and exits with
+status 1 if the check fails. See [GeoJSON inspection](docs/regions.md#inspect-geojson)
+for the Python API, detail levels and limits.
 
 ### Crop an image or a set of regions
 

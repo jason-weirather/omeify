@@ -6,6 +6,7 @@ from .czi_inspection import CziInspector
 from .isyntax_inspection import IsyntaxInspector
 from .dataset_mutation import analyze_dataset_dtype_mutation, apply_dataset_dtype_mutation
 from .discovery import ImageDescription, SourceDescription, describe_source
+from .geojson_inspection import GeoJSONInspector
 from .inspection import TiffInspector
 from .io import (
     DEFAULT_CACHE_BYTES,
@@ -42,6 +43,7 @@ __all__ = [
     "INPUT_SELECTIONS",
     "open_image",
     "CziInspector",
+    "GeoJSONInspector",
     "IsyntaxInspector",
     "NdpisInspector",
     "ZarrInspector",

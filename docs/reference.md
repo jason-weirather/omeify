@@ -451,7 +451,7 @@ omeify concat    Combine explicitly selected OME-TIFF Images into one OME-TIFF
 omeify mutate    Create an explicitly pixel-mutated OME-TIFF or OME-Zarr
 omeify crop      Export rectangles into an ordered OME image collection
 omeify extract-rgb  Recover uint8 interleaved RGB from three scalar color channels
-omeify inspect   Inspect TIFF, NDPIS, CZI, iSyntax or OME-Zarr structure and metadata
+omeify inspect   Inspect images or GeoJSON and check crop extents against an image
 omeify version   Show package and dependency versions
 ```
 
@@ -924,6 +924,11 @@ report = extract_rgb(
 ```
 
 ### `omeify inspect`
+
+For a [GeoJSON inventory](regions.md#inspect-geojson), pass the annotation file
+as the positional input. Use `omeify inspect annotations.geojson --against slide.svs -d 2`
+to check crop extents. The GeoJSON report uses `omeify.geojson_inspect/1`.
+The following examples and detail levels apply to TIFF.
 
 Ordinary inspection reads TIFF directories and metadata without materializing the complete raster. It works
 for any TIFF layout understood by tifffile, not only conversion inputs.

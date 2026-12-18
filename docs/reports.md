@@ -26,6 +26,16 @@ See the [migration table](../README.md#migrating-to-031) for
 format names and the [schema inventory](#current-external-contracts) for
 packaged validators.
 
+## Annotation inventory
+
+`omeify inspect annotations.geojson --json` produces `omeify.geojson_inspect/1`.
+The report separates the declared `coordinate_context` from the selected
+`against` image. Both can be null. `crop_compatible` summarizes the active
+checks, and `diagnostics` gives failure reasons. The `summary`, `features`
+and full properties appear at successive [detail levels](regions.md#inspect-geojson).
+`--max-text-length` limits text previews. JSON retains the selected fields
+at full length. Names, classifications, paths and properties can be sensitive.
+
 ## Logical images
 
 `omeify inspect input.tif --images --json` and
@@ -208,6 +218,7 @@ References resolve against packaged resources, never by fetching their `$id` URL
 | `crop_report.schema.json` | Crop export, including nested writer reports: `omeify.crop/8` |
 | `rgb_extraction_report.schema.json` | RGB plane reconstruction with explicit conversion policy: `omeify.extract_rgb/2` |
 | `crop_provenance.schema.json` | Zarr collection and explicit crop provenance: `omeify.crop_provenance/3` |
+| `geojson_inspection.schema.json` | Annotation inventory and optional grid check (`omeify.geojson_inspect/1`) |
 | `tiff_inspection.schema.json` | TIFF inspection: `schema_version="4.2"` |
 | `ndpis_inspection.schema.json` | Hamamatsu image set and member inspection: `omeify.ndpis_inspect/1` |
 | `czi_inspection.schema.json` | Metadata-only native CZI scene inspection: `omeify.czi_inspect/2` |

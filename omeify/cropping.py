@@ -71,7 +71,7 @@ def load_crop_document(
         document = rectangle_feature(bounds, name="")
     elif isinstance(geojson, (str, Path)):
         path = Path(geojson)
-        with path.open(encoding="utf-8") as handle:
+        with path.open(encoding="utf-8-sig") as handle:
             document = load_geojson(handle.read(MAX_GEOJSON_CHARS + 1))
         protected.append(path)
     else:
@@ -79,7 +79,44 @@ def load_crop_document(
     return document, tuple(protected)
 
 
-def _canvas(region: Region, square: bool, padding: int) -> tuple[int, int, int, int]:
+def check_geojson_context(
+    document: Any, image_size: list[int] | None = None, series: int | None = None,
+) -> dict | None:
+    """Validate an optional pixel grid declaration and, if supplied, match the target."""
+    context = document.get("omeify") if isinstance(document, Mapping) else None
+    if context is None:
+        return None
+    if not isinstance(context, Mapping):
+        raise ValueError("GeoJSON omeify context must be an object")
+    if context.get("coordinate_system") != "level0_pixels":
+        raise ValueError("GeoJSON must use level0_pixels coordinates")
+    size, index = context.get("image_size"), context.get("series")
+    if (not isinstance(size, list) or len(size) != 2
+            or any(type(n) is not int or n <= 0 for n in size)
+            or type(index) is not int or index < 0):
+        raise ValueError("GeoJSON requires positive integer dimensions and a zero-based series")
+    if image_size is not None and (size != image_size or index != series):
+        raise ValueError("GeoJSON image dimensions or series do not match the selected image")
+    return {"coordinate_system": "level0_pixels", "image_size": size, "series": index}
+
+
+def crop_rectangle(
+    canvas: tuple[int, int, int, int], width: int, height: int, *,
+    square: bool, clip: bool, pad_outside: bool,
+) -> tuple[int, int, int, int]:
+    """Apply the export edge policy and pixel range limit without reading a raster."""
+    # Even when padding beyond the slide, require some source overlap.
+    overlap = pixel_bounds(canvas, width, height, clip=clip or pad_outside)
+    rectangle = canvas if pad_outside else overlap
+    dx, dy = rectangle[2] - rectangle[0], rectangle[3] - rectangle[1]
+    if square and dx != dy:
+        raise ValueError("Clipping would break the square crop; use --pad-outside")
+    if max(dx, dy) > 2_147_483_647:
+        raise ValueError("Crop output dimensions exceed the supported pixel-edge range")
+    return rectangle
+
+
+def crop_canvas(region: Region, square: bool, padding: int) -> tuple[int, int, int, int]:
     """Round outward first so that fractional edges cannot produce a one-pixel mismatch."""
     left, top, right, bottom = region.bounds
     x0, y0 = math.floor(left), math.floor(top)
@@ -229,17 +266,7 @@ def crop(
                 "RGB and label images have one indivisible logical channel (index 0)"
             )
         height, width = reader.levels[0].spatial_shape
-        # Omeify's generated GeoJSON carries a coordinate guard, not a content identity.
-        context = document.get("omeify") if isinstance(document, Mapping) else None
-        if context is not None:
-            if not isinstance(context, Mapping):
-                raise ValueError("GeoJSON omeify context must be an object")
-            if context.get("coordinate_system") != "level0_pixels":
-                raise ValueError("GeoJSON must use level0_pixels coordinates")
-            if context.get("image_size") != [width, height] or context.get("series") != series:
-                raise ValueError(
-                    "GeoJSON image dimensions or series do not match the selected image"
-                )
+        check_geojson_context(document, [width, height], series)
         effective_size = pixel_size or reader.pixel_size
         if effective_size is None:
             raise ValueError("Crop export requires pixel calibration; supply pixel_size explicitly")
@@ -248,23 +275,16 @@ def crop(
         clipped = set()
         mask_required = {}
         for region in regions:
-            canvas = _canvas(region, square, padding)
-            # Even when padding beyond the slide, require some source overlap.
-            overlap = pixel_bounds(canvas, width, height, clip=clip or pad_outside)
-            rectangle = canvas if pad_outside else overlap
+            canvas = crop_canvas(region, square, padding)
+            rectangle = crop_rectangle(
+                canvas, width, height, square=square, clip=clip, pad_outside=pad_outside,
+            )
             if rectangle != canvas:
                 clipped.add(region.index)
-                if square and rectangle[2] - rectangle[0] != rectangle[3] - rectangle[1]:
-                    raise ValueError("Clipping would break the square crop; use --pad-outside")
             # An integer rectangle can skip masking only without additional margins.
             mask_required[region.index] = mask_background != "keep" and (
                 not region.is_integer_rectangle or canvas != region.bounds
             )
-            # Prevent an untrusted GeoJSON extent from declaring an impractically
-            # huge raster dimension when off-slide padding is enabled.
-            if (rectangle[2] - rectangle[0] > 2_147_483_647
-                    or rectangle[3] - rectangle[1] > 2_147_483_647):
-                raise ValueError("Crop output dimensions exceed the supported pixel-edge range")
             rectangles[region.index] = rectangle
         fill_value = mask_fill_value(reader, mask_background)
         protected.extend(reader.backing_paths)

@@ -10,6 +10,76 @@ Use `--output-json FILE` or keep the dictionary returned by `crop()`. OME-TIFF
 exports retain the series names and pixel calibration. Source coordinates,
 polygon digests and channel mappings stay in the report.
 
+## Inspect GeoJSON
+
+Use a local UTF-8 annotation file as the input to `inspect`. Detection uses
+the content, so QuPath exports named `.json` work too. To select the parser
+explicitly, use `--input-format geojson`. Only `inspect` accepts this format.
+
+```bash
+omeify inspect annotations.geojson
+omeify inspect annotations.geojson -d 2 --json -o inventory.json
+omeify inspect annotations.geojson --against slide.svs -d 2
+omeify inspect annotations.geojson --against slide.svs --square --padding 512 --pad-outside
+```
+
+| Detail | Information added |
+|---|---|
+| 0 | Document type, feature count, overall XY bounds, declared Omeify grid if present, compatibility and diagnostics |
+| 1 (default) | Geometry, name and classification counts, missing labels, vertices and interior rings |
+| 2 | One-based feature index, name, classification, geometry, bounds, pixel dimensions and individual findings |
+| 3 | Feature IDs, properties and extra document and feature fields. Review for identifying information before sharing. |
+
+Bounds are computed from geometry in level-zero pixels. Omeify ignores stored
+`bbox` values when calculating extents. Width and height use outward-rounded
+edges before padding or squaring. Vertex counts omit each polygon ring's repeated
+closing position. Classification counts use `properties.classification.name`
+or a string in `properties.classification`. Crop grouping still uses the name.
+
+The inspector shares the crop parser's input grouping and limits of 8 Mi
+characters and 4,096 regions. An empty collection, point or line can be
+inspected even though it cannot supply a polygon crop. Standalone inspection
+exits successfully if it can produce a report. Check `crop_compatible` to
+distinguish a supported crop from an inventory of unsupported annotations.
+
+### Check against an image
+
+`--against IMAGE` opens the same selected plane as `crop`, without reading the
+raster. Use `--series` (default 0), `--group`, `--z-index`, `--t-index` and
+the image interpretation options as appropriate for that source. Use
+`--against-format` to override image detection. The report checks calibration
+and compares any declared Omeify image dimensions and series with the target.
+Coordinates in an unmarked file are assumed to be level-zero XY pixel edges.
+A pass cannot verify slide identity, registration, polygon topology, or whether
+a later write will succeed.
+
+For a preview of the actual crop, pass the same `--square`, `--padding`,
+`--clip` or `--pad-outside` options to both commands. The image summary
+counts requested extents **before** trimming or filling. A partially overlapping
+crop can pass with `--pad-outside`. An entirely off-slide canvas fails.
+At detail 2, `location` describes overlap and `crop_bounds` gives the planned
+integer XYXY edges after edge handling, or null if no crop can be planned.
+These checks use bounding rectangles. They do not estimate tissue coverage.
+
+**With an image, a failed compatibility check writes the report and exits
+with status 1.** Invalid input or an unreadable image can instead fail
+without a report. Look at the top-level result for document-wide conditions,
+including a mismatched coordinate guard or missing calibration. Individual
+features can fit even when the document fails.
+
+```python
+from omeify import GeoJSONInspector
+
+check = GeoJSONInspector(
+    "annotations.geojson", against="slide.svs", detail=2,
+    square=True, padding=512, pad_outside=True,
+)
+print(check.render_text())
+for feature in check.report["features"]:
+    if feature["location"] != "inside":
+        print(feature["index"], feature["name"], feature["location"], feature["crop_bounds"])
+```
+
 ## OME-Zarr crop products (0.22)
 
 The same crop command accepts `--input-format ome_zarr` and the Zarr source selectors.
@@ -390,7 +460,7 @@ with any annotations you want to map back to the original. The file-level
 ## Focused tests
 
 ```bash
-python -m pytest -q tests/test_crop.py tests/test_report_contracts.py
+python -m pytest -q tests/test_crop.py tests/test_geojson_inspection.py tests/test_report_contracts.py
 ```
 
 Tests cover lazy crop lifetimes, exact pixel slices, combined/shattered ordering,
